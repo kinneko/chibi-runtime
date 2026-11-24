@@ -3,7 +3,7 @@
 <p align="center">The chibi speech and language models in the browser, as small WebAssembly modules written in Rust.</p>
 
 <p align="center">
-  <a href="#benchmarks">Benchmarks</a> · <a href="#install">Install</a> · <a href="#quick-start">Quick start</a> · <a href="#development">Development</a>
+  <a href="#benchmarks">Benchmarks</a> · <a href="#install">Install</a> · <a href="#quick-start">Quick start</a> · <a href="#your-own-model">Your own model</a> · <a href="#development">Development</a>
 </p>
 
 <p align="center">
@@ -74,9 +74,48 @@ const chat = await loadLlm("chibi-llm");
 const reply = chat.reply(card, [{ role: "user", content: "ただいま、今日めっちゃ疲れた。" }]);   // card: the character
 ```
 
-`chibi-runtime/yomi` gives chibi-yomi's Reader on its own. `load(name, { url })` fetches the same file from another
-place, such as your own server, and checks it all the same. Run each model in a Web Worker, as `web/*.worker.mjs` does,
-so that the page stays responsive.
+A name alone means int8 for chibi-asr and chibi-llm and int4 for chibi-tts and chibi-yomi; `:int8` or `:int4` picks the
+other. `chibi-runtime/yomi` gives chibi-yomi's Reader on its own. Run each model in a Web Worker, as `web/*.worker.mjs`
+does, so that the page stays responsive.
+
+To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
+`catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's
+dictionary included, and is checked all the same:
+
+```sh
+hf download simulacra-inc/chibi-tts chibi-runtime/chibi-tts-int4.gguf --revision <revision> --local-dir models/chibi-tts
+hf download simulacra-inc/chibi-yomi chibi-runtime/chibi-yomi-int4.gguf words.tsv --revision <revision> --local-dir models/chibi-yomi
+```
+
+```js
+const speaker = await loadTts("chibi-tts", { base: "/models" });
+```
+
+`hub` names a mirror of Hugging Face with the same paths and API instead.
+
+## Your own model
+
+A model you trained or fine-tuned with chibi-asr, chibi-tts (`add-voice` too), chibi-yomi or chibi-llm runs the same
+way. Convert its checkpoint with the model's converter in `reference/` of a clone of this repository (uv sets up its
+environment), upload the file to a repository on the Hub under `chibi-runtime/`, as the catalog's repositories have it,
+and load the repository by its ID:
+
+```sh
+cd reference/tts
+uv run python convert.py <your checkpoint> chibi-tts-int4.gguf --weights q4
+hf upload you/your-chibi-tts chibi-tts-int4.gguf chibi-runtime/chibi-tts-int4.gguf
+```
+
+```js
+const speaker = await loadTts("you/your-chibi-tts");          // main; { revision } for a branch, tag or commit
+```
+
+The converter takes any checkpoint whose config.json the pinned reference package reads, and refuses the others; for
+chibi-llm, convert what `chibi-llm vocab` writes. `load` checks the file against the size and SHA-256 the Hub's API
+gives and keeps it in the cache as it does the catalog's. A chibi-yomi repository may hold its own `words.tsv`; without
+one, the Reader uses chibi-yomi's dictionary. To try a file before uploading it, pass its bytes, as in
+`loadTts(new Uint8Array(await file.arrayBuffer()))`. Writing `base_model: simulacra-inc/chibi-tts` and the tag
+`chibi-runtime` in the repository's card lets others find it.
 
 ## Development
 

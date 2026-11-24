@@ -1,5 +1,5 @@
-// chibi-yomi from the npm package: its build for this browser, a model file by name, and a Reader of it.
-import { fetchModel, fetchText } from "./fetch.mjs";
+// chibi-yomi from the npm package: its build for this browser, a model file, and a Reader of it.
+import { fetchText, modelFile, repositoryFile } from "./fetch.mjs";
 import { initialised, place, relaxed } from "./load.mjs";
 
 /** chibi-yomi's wasm-bindgen module, built with relaxed SIMD where the browser has it and with SIMD elsewhere. */
@@ -8,14 +8,27 @@ export const runtime = async () => relaxed
   : initialised(await import("../dist/yomi/web/simd/chibi_yomi.js"), new URL("../dist/yomi/web/simd/chibi_yomi_bg.wasm", import.meta.url));
 
 /**
- * A Reader of the model `name` ("chibi-yomi" or "chibi-yomi:int8") with the English word dictionary of its repository.
- * `words` is the dictionary's text instead, or false for none; the other options are fetchModel's, for the model file.
+ * The English word dictionary for `model`: a Hub repository's own words.tsv where it has one, and the catalog's
+ * otherwise, from `base` or `hub` as the model file is.
  */
-export async function load(name = "chibi-yomi", { words, ...options } = {}) {
+async function wordsFor(model, { base, hub, revision, cache }) {
+  if (typeof model === "string" && model.includes("/")) {
+    const own = await repositoryFile(model.split(":")[0], "words.tsv", { hub, revision, cache });
+    if (own) return new TextDecoder().decode(own);
+  }
+  return fetchText("chibi-yomi:words", { base, hub, cache });
+}
+
+/**
+ * A Reader of `model` with the English word dictionary: "chibi-yomi" or "chibi-yomi:int8", a repository on the Hub laid
+ * out as chibi-yomi's, or the file's bytes. `words` is the dictionary's text instead, or false for none; the other
+ * options say where the files come from (`url` the model file only).
+ */
+export async function load(model = "chibi-yomi", { words, ...options } = {}) {
   const yomi = await runtime();
   const [bytes, dictionary] = await Promise.all([
-    fetchModel(name, options),
-    words === undefined ? fetchText(`${name.split(":")[0]}:words`, { cache: options.cache }) : words,
+    modelFile("chibi-yomi", model, options),
+    words === undefined ? wordsFor(model, options) : words,
   ]);
   place(yomi, bytes);
   const reader = yomi.Reader.from_reserved();

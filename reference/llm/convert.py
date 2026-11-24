@@ -1,6 +1,10 @@
 """A chibi-llm checkpoint -> one GGUF file of layout 2.
 
-    uv run python convert.py <checkpoint folder> <out.gguf> [--weights f32|f16|q8|q4]
+    uv run python convert.py <checkpoint folder> <out.gguf> [--weights f32|f16|q8|q4] [--pinned]
+
+A checkpoint that pins.py names has its files checked against it; any other, such as a fine-tuned one, is converted
+as its config.json describes it, which the pinned reference package must read. --pinned refuses those, as
+tools/catalog.mjs stage does for the files of a release.
 
 Every constant of config.json's network, chat and sampling becomes a typed key under `chibi-llm.`, named by its path in
 config.json. The tokenizer becomes `chibi-llm.tokenizer.pieces` and `.scores` (the Unigram vocabulary in id order),
@@ -65,10 +69,11 @@ def main(argv=None):
     p.add_argument("checkpoint")
     p.add_argument("out")
     p.add_argument("--weights", choices=["f32", "f16", "q8", "q4"], default="q8")
+    p.add_argument("--pinned", action="store_true", help="refuse a checkpoint pins.py does not name")
     a = p.parse_args(argv)
-    name, sha = checkpoint.pinned(a.checkpoint, CHECKPOINTS)
-    config, tensors = checkpoint.load(a.checkpoint, CHECKPOINTS[name])
-    if config["tokenizer"] not in CHECKPOINTS[name]:
+    name, sha, pins = checkpoint.identify(a.checkpoint, CHECKPOINTS, pinned_only=a.pinned)
+    config, tensors = checkpoint.load(a.checkpoint, pins)
+    if name and config["tokenizer"] not in pins:
         sys.exit(f"config.json names the tokenizer {config['tokenizer']}, which pins.py does not pin")
     w = Writer()
     identity.write(w, ARCH, config, sha, a.weights)
@@ -87,7 +92,7 @@ def main(argv=None):
     for tensor, array in tensors.items():
         w.tensor(tensor, array, a.weights if array.ndim == 2 else "f32")
     w.write(a.out)
-    print(f"{a.out}: {name}, {len(tensors)} tensors, {a.weights}")
+    print(f"{a.out}: {name or config['name'] + ', not pinned'}, {len(tensors)} tensors, {a.weights}")
 
 
 if __name__ == "__main__":

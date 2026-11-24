@@ -3,7 +3,7 @@
 //
 //   node tools/build.mjs [crate ...]
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -39,6 +39,10 @@ for (const [build, features] of Object.entries(BUILDS)) {
     // The name section, 18 to 29 KB of function names for stack traces, is left out of what is published.
     execFileSync("wasm-bindgen", ["--target", "web", "--remove-name-section", "--remove-producers-section", "--out-dir", out, wasm],
                  { stdio: "inherit" });
+    // The classes' [Symbol.dispose]() needs the esnext.disposable library, which a project with an older `lib` and
+    // skipLibCheck off would not have; @types/node brings it in the same way.
+    const types = join(out, `${lib}.d.ts`);
+    writeFileSync(types, `/// <reference lib="esnext.disposable" />\n${readFileSync(types, "utf8")}`);
     const size = statSync(join(ROOT, "dist", dir, "web", build, `${lib}_bg.wasm`)).size;
     console.log(`dist/${dir}/web/${build}/${lib}_bg.wasm: ${(size / 1024).toFixed(0)} KB`);
   }

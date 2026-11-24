@@ -8,8 +8,10 @@ of GGUF, wasm or the browser belongs in a model repository.
 
 ## Layout
 
-- `reference/<model>/`: a uv environment that pins the model repository by commit; `pins.py` names the checkpoints by hash,
-  `convert.py` writes one GGUF file from a checkpoint, `dump.py` writes each stage's tensors on fixed inputs to `out/`.
+- `reference/<model>/`: a uv environment that pins the model repository by commit; `pins.py` names the released
+  checkpoints by hash, `convert.py` writes one GGUF file from a checkpoint (any the reference package reads, such as a
+  user's fine-tuned one; `--pinned` takes only those pins.py names), `dump.py` writes each stage's tensors on fixed
+  inputs to `out/`.
   `reference/common/` holds the GGUF writer, the quantization and the dump folder (one .npy file a stage and a meta.json
   that names the checkpoint by the sha256 convert.py writes).
 - `crates/core/`: what two or more runtimes use. `crates/<model>/`: one runtime, with `src/layout.rs` declaring its file's
@@ -65,12 +67,13 @@ of GGUF, wasm or the browser belongs in a model repository.
   hf upload simulacra-inc/chibi-asr <dir>/chibi-asr/chibi-runtime chibi-runtime     # and each other model
   node tools/catalog.mjs pin
   node tools/bench/browser.mjs package --file ...                                  # the staged files, by name
-  npm publish
+  npm pack                                       # then install the tarball in an empty project and try it
+  npm publish chibi-runtime-<version>.tgz        # the tarball that was tried, not a new build
   ```
 
-- `stage` converts the pinned checkpoints and writes the files' sizes and hashes into `js/catalog.mjs`; `pin` refuses a
-  file on Hugging Face that differs from them and writes each repository's revision. The package's version follows the
-  models' (0.1.0 first), and its Git tag is `v<version>`.
+- `stage` converts the pinned checkpoints (`convert.py --pinned`) and writes the files' sizes and hashes into
+  `js/catalog.mjs`; `pin` refuses a file on Hugging Face that differs from them and writes each repository's revision.
+  The package's version follows the models' (0.1.0 first), and its Git tag is `v<version>`.
 
 ## Workflow
 

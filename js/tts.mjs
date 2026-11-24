@@ -1,6 +1,6 @@
-// chibi-tts from the npm package: its build for this browser, a model file by name, and a Speaker that reads Japanese
+// chibi-tts from the npm package: its build for this browser, a model file, and a Speaker that reads Japanese
 // text with chibi-yomi and speaks it, sentence by sentence, as chibi-tts's demo does.
-import { fetchModel } from "./fetch.mjs";
+import { modelFile } from "./fetch.mjs";
 import { finished, reader as symbolReader, sentences, shorter } from "./frontend.js";
 import { initialised, place, relaxed } from "./load.mjs";
 import { load as loadReader } from "./yomi.mjs";
@@ -75,12 +75,14 @@ export function limitPeak(audio) {
 }
 
 /**
- * A Speaker of the model `name` ("chibi-tts" or "chibi-tts:int8"). `reader` is a chibi-yomi Reader to read the text
- * with, chibi-yomi int4 with its dictionary by default; the other options are fetchModel's, for the voice model.
+ * A Speaker of `model`: "chibi-tts" or "chibi-tts:int8", a repository on the Hub laid out as chibi-tts's, or the file's
+ * bytes. `reader` is a chibi-yomi Reader to read the text with; by default chibi-yomi int4 with its dictionary, from
+ * `base` or `hub` as the voice model is. The other options say where the voice model comes from.
  */
-export async function load(name = "chibi-tts", { reader, ...options } = {}) {
-  const [tts, chosen, bytes] = await Promise.all([runtime(), reader ?? loadReader("chibi-yomi", { cache: options.cache }),
-                                                  fetchModel(name, options)]);
+export async function load(model = "chibi-tts", { reader, ...options } = {}) {
+  const { base, hub, cache } = options;
+  const [tts, chosen, bytes] = await Promise.all([runtime(), reader ?? loadReader("chibi-yomi", { base, hub, cache }),
+                                                  modelFile("chibi-tts", model, options)]);
   place(tts, bytes);
   return new Speaker(tts.Synthesizer.from_reserved(), chosen);
 }

@@ -1,6 +1,10 @@
 """A chibi-yomi checkpoint -> one GGUF file of layout 2.
 
-    uv run python convert.py <checkpoint folder> <out.gguf> [--weights f32|f16|q8|q4]
+    uv run python convert.py <checkpoint folder> <out.gguf> [--weights f32|f16|q8|q4] [--pinned]
+
+A checkpoint that pins.py names has its files checked against it; any other, such as a fine-tuned one, is converted
+as its config.json describes it, which the pinned reference package must read. --pinned refuses those, as
+tools/catalog.mjs stage does for the files of a release.
 
 Every constant of config.json that the computation uses becomes a typed key under `chibi-yomi.`, named as in config.json
 (dropout, used only in training, is left out). Every tensor keeps its checkpoint name and shape: matrices are [outputs,
@@ -28,9 +32,10 @@ def main(argv=None):
     p.add_argument("checkpoint")
     p.add_argument("out")
     p.add_argument("--weights", choices=["f32", "f16", "q8", "q4"], default="q4")
+    p.add_argument("--pinned", action="store_true", help="refuse a checkpoint pins.py does not name")
     a = p.parse_args(argv)
-    name, sha = checkpoint.pinned(a.checkpoint, CHECKPOINTS)
-    config, tensors = checkpoint.load(a.checkpoint, CHECKPOINTS[name])
+    name, sha, pins = checkpoint.identify(a.checkpoint, CHECKPOINTS, pinned_only=a.pinned)
+    config, tensors = checkpoint.load(a.checkpoint, pins)
     w = Writer()
     identity.write(w, ARCH, config, sha, a.weights)
     for key, kind in KEYS.items():
@@ -39,7 +44,7 @@ def main(argv=None):
         matrix = array.ndim == 2 and tensor not in FLOAT32
         w.tensor(tensor, array, a.weights if matrix else "f32")
     w.write(a.out)
-    print(f"{a.out}: {name}, {len(tensors)} tensors, {a.weights}")
+    print(f"{a.out}: {name or config['name'] + ', not pinned'}, {len(tensors)} tensors, {a.weights}")
 
 
 if __name__ == "__main__":

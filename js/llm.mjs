@@ -1,6 +1,6 @@
-// chibi-llm from the npm package: its build for this browser, a model file by name, and a Chat that replies in the chat
+// chibi-llm from the npm package: its build for this browser, a model file, and a Chat that replies in the chat
 // format and with the sampling settings the model file holds, as the chibi-llm package's infer.reply does.
-import { fetchModel } from "./fetch.mjs";
+import { modelFile } from "./fetch.mjs";
 import { initialised, place, relaxed } from "./load.mjs";
 
 /** chibi-llm's wasm-bindgen module, built with relaxed SIMD where the browser has it and with SIMD elsewhere. */
@@ -50,9 +50,12 @@ export class Chat {
   }
 }
 
-/** A Chat of the model `name` ("chibi-llm" or "chibi-llm:int4"); `seed` seeds its sampling, and the other options are fetchModel's. */
-export async function load(name = "chibi-llm", { seed, ...options } = {}) {
+/**
+ * A Chat of `model`: "chibi-llm" or "chibi-llm:int4", a repository on the Hub laid out as chibi-llm's, or the file's
+ * bytes. `seed` seeds its sampling; the other options say where the file comes from.
+ */
+export async function load(model = "chibi-llm", { seed, ...options } = {}) {
   const llm = await runtime();
-  place(llm, await fetchModel(name, options));
+  place(llm, await modelFile("chibi-llm", model, options));
   return new Chat(llm.Llm.from_reserved(seed ?? crypto.getRandomValues(new Uint32Array(1))[0]));
 }

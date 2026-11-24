@@ -1,4 +1,4 @@
-import type { FetchOptions } from "./index.js";
+import type { FetchOptions, Model } from "./index.js";
 import type * as Llm from "../dist/llm/web/simd/chibi_llm.js";
 
 export interface Message { role: "user" | "assistant"; content: string }
@@ -19,5 +19,5 @@ export declare class Chat {
 
 /** chibi-llm's wasm-bindgen module, built with relaxed SIMD where the browser has it and with SIMD elsewhere. */
 export declare function runtime(): Promise<typeof Llm>;
-/** A Chat of the model `name` ("chibi-llm" or "chibi-llm:int4"); `seed` seeds its sampling. */
-export declare function load(name?: string, options?: FetchOptions & { seed?: number }): Promise<Chat>;
+/** A Chat of `model`, "chibi-llm" by default; `seed` seeds its sampling. */
+export declare function load(model?: Model, options?: FetchOptions & { seed?: number }): Promise<Chat>;

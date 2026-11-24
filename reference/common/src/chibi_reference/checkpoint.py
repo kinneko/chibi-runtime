@@ -1,5 +1,6 @@
-"""A checkpoint folder of a model repository (model.safetensors and config.json), read only when its files have the
-hashes that the converter's pins.py names."""
+"""A checkpoint folder of a model repository (model.safetensors and config.json). A checkpoint that the converter's
+pins.py names is read only when its files have the hashes pins.py gives; any other, such as a fine-tuned one, is read as
+it is."""
 import hashlib
 import json
 from pathlib import Path
@@ -27,15 +28,24 @@ def load(folder, pins):
     return config, tensors
 
 
-def pinned(folder, checkpoints):
-    """-> (name, sha256 of model.safetensors) of the checkpoint in `folder` among `checkpoints`, {name: pins}, once
-    every file its pins name has its hash."""
+def identify(folder, checkpoints, pinned_only=False):
+    """-> (name, sha256 of model.safetensors, pins) of the checkpoint in `folder` among `checkpoints`, {name: pins},
+    once every file its pins name has its hash; (None, sha256, {}) for a checkpoint none of them is, which `pinned_only`
+    refuses."""
     folder = Path(folder)
     sha = sha256(folder / "model.safetensors")
     name = next((n for n, pins in checkpoints.items() if pins["model.safetensors"] == sha), None)
     if name is None:
-        raise ValueError(f"{folder} is not a pinned checkpoint (model.safetensors {sha})")
+        if pinned_only:
+            raise ValueError(f"{folder} is not a pinned checkpoint (model.safetensors {sha})")
+        return None, sha, {}
     for file, want in checkpoints[name].items():
         if file != "model.safetensors" and sha256(folder / file) != want:
             raise ValueError(f"{folder / file} is not the file {name} pins")
+    return name, sha, checkpoints[name]
+
+
+def pinned(folder, checkpoints):
+    """-> (name, sha256 of model.safetensors) of the pinned checkpoint in `folder`; any other is refused."""
+    name, sha, _ = identify(folder, checkpoints, pinned_only=True)
     return name, sha

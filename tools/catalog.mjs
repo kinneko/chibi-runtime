@@ -67,7 +67,7 @@ function stage(dir, pairs) {
         bytes = readFileSync(path);
       } else {
         const out = join(folder, file.file.split("/").pop());
-        execFileSync("uv", ["run", "python", "convert.py", resolve(checkpoint), out, "--weights", WEIGHTS[file.type]],
+        execFileSync("uv", ["run", "python", "convert.py", resolve(checkpoint), out, "--weights", WEIGHTS[file.type], "--pinned"],
                      { cwd: join(ROOT, "reference", model.crate), stdio: "inherit" });
         bytes = readFileSync(out);
       }

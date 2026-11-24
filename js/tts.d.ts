@@ -1,4 +1,4 @@
-import type { FetchOptions } from "./index.js";
+import type { FetchOptions, Model } from "./index.js";
 import type * as Tts from "../dist/tts/web/simd/chibi_tts.js";
 import type { Reader } from "../dist/yomi/web/simd/chibi_yomi.js";
 
@@ -21,8 +21,8 @@ export declare class Speaker {
 
 /** chibi-tts's wasm-bindgen module, built with relaxed SIMD where the browser has it and with SIMD elsewhere. */
 export declare function runtime(): Promise<typeof Tts>;
-/** A Speaker of the model `name` ("chibi-tts" or "chibi-tts:int8"), reading with `reader` or chibi-yomi int4. */
-export declare function load(name?: string, options?: FetchOptions & { reader?: Reader }): Promise<Speaker>;
+/** A Speaker of `model`, "chibi-tts" by default, reading with `reader` or chibi-yomi int4 from `base` or `hub`. */
+export declare function load(model?: Model, options?: FetchOptions & { reader?: Reader }): Promise<Speaker>;
 
 /** Scales the whole clip down where it peaks above 0.99, which would clip in a 16-bit file. */
 export declare function limitPeak(audio: Float32Array): void;
