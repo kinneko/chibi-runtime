@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chibi-llm bench</title>
+<script type="module">
+// node tools/bench/browser.mjs llm --file model=<model.gguf> --file replies=<dump>/replies/meta.json [--build relaxed]
+// Greedy replies to the prompts of reference/llm/dump.py's replies/, each compared with PyTorch's, then three turns of one
+// conversation that keeps the cache, in the chat format and with the sampling settings of the model file.
+const query = new URLSearchParams(location.search);
+const build = query.get("build");
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+const CARD = "名前はミオ、年齢は十九歳、一人称はわたし、口調はやわらかいくだけた口調（〜だね、〜かな、〜よ）、性格は明るく落ち着いていて、やさしい、好きなものは温かいお茶、部屋で育てている小さな観葉植物、苦手なものは朝早く起きること。";
+// Python's str.format with named fields, as chibi_llm.infer.render fills chat.first_user.
+const format = (template, fields) => template.replace(/\{\{|\}\}|\{(\w+)\}/g, (all, name) => (name === undefined ? all[0] : fields[name]));
+window.bench = (async () => {
+  const wasm = await import(`/dist/llm/web/${build}/chibi_llm.js`);
+  await wasm.default({ module_or_path: `/dist/llm/web/${build}/chibi_llm_bg.wasm` });
+  const [bytes, replies] = await Promise.all([
+    fetch(query.get("model")).then((r) => r.arrayBuffer()),
+    fetch(query.get("replies")).then((r) => r.json()),
+  ]);
+  const pointer = wasm.reserve(bytes.byteLength);
+  new Uint8Array(wasm.wasm_memory().buffer, pointer, bytes.byteLength).set(new Uint8Array(bytes));
+  let start = performance.now();
+  const llm = wasm.Llm.from_reserved(1);
+  const loadMs = performance.now() - start;
+  const { chat, sampling: s } = JSON.parse(llm.defaults());
+  const prompts = replies.prompts.map((text) => llm.encode(text));
+  // The first reply runs before any is timed: the browser compiles the busy code fully only once it has run.
+  llm.reply(prompts[0], 4, 0, 0, 1, 1);
+  const lines = [], prefill = [], steps = [];
+  let same = 0;
+  for (const [i, ids] of prompts.entries()) {
+    llm.reset();
+    const r = JSON.parse(llm.reply(ids, s.max_new_tokens, 0, 0, 1, 1));
+    const greedy = r.text.trim() === replies.replies[i];   // infer.decode strips the text
+    same += greedy;
+    prefill.push(r.prefill_ms / ids.length);
+    steps.push(...r.step_ms);
+    lines.push(`  ${ids.length} tokens: prefill ${r.prefill_ms.toFixed(0)} ms, ${median(r.step_ms).toFixed(1)} ms/token, greedy same ${greedy} | ${r.text}`);
+  }
+  const turns = [];
+  llm.reset();
+  for (const user of ["ただいま、今日めっちゃ疲れた。", "仕事でミスしちゃってさ。", "ありがとう。ちょっと元気出た。"]) {
+    turns.push({ user });
+    const text = chat.head + turns.slice(-chat.turns).map((t, i) => chat.user + (i === 0 ? format(chat.first_user, { card: CARD, text: t.user }) : t.user)
+      + chat.assistant + (t.reply === undefined ? "" : t.reply + chat.end)).join("");
+    const r = JSON.parse(llm.reply(llm.encode(text), s.max_new_tokens, s.temperature, s.top_k, s.top_p, s.repetition_penalty));
+    const total = r.prefill_ms + r.step_ms.reduce((a, b) => a + b, 0);
+    lines.push(`  turn: fed ${r.prefill_tokens} tokens in ${r.prefill_ms.toFixed(0)} ms, ${r.tokens.length} tokens at ${median(r.step_ms).toFixed(1)} ms/token, total ${total.toFixed(0)} ms | ${user} → ${r.text}`);
+    turns.at(-1).reply = r.text;
+  }
+  const memory = wasm.wasm_memory().buffer.byteLength / 1e6;
+  lines.unshift(`load ${loadMs.toFixed(0)} ms, prefill ${median(prefill).toFixed(2)} ms per prompt token, decode ${median(steps).toFixed(1)} ms per token, ` +
+    `greedy same ${same} / ${prompts.length}, wasm memory ${memory.toFixed(1)} MB`);
+  return { lines, load_ms: loadMs, prefill_ms_per_token: median(prefill), decode_ms_per_token: median(steps), greedy_same: same,
+           wasm_memory_mb: memory, user_agent: navigator.userAgent };
+})();
+</script>

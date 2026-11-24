@@ -1,0 +1,14 @@
+[project]
+name = "reference-yomi"
+version = "0"
+description = "Converts chibi-yomi checkpoints to layout-2 GGUF files"
+requires-python = ">=3.11"
+dependencies = ["chibi-yomi", "chibi-reference"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+# The model repository at the commit whose package is the reference; raising it is a commit of its own.
+chibi-yomi = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi", rev = "66e9dac289e429fd8de6208472b29e49d4550c76" }
+chibi-reference = { path = "../common", editable = true }

@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chibi-yomi bench</title>
+<script type="module">
+// node tools/bench/browser.mjs yomi --file yomi=<yomi.gguf> --file words=<yomi-words.tsv> [--build relaxed] [--param repeats=5]
+// Layer 1 of each sentence of the demo page's examples and a few more, as the worker asks chibi-yomi for it.
+import * as JA from "/js/frontend.js";
+
+const query = new URLSearchParams(location.search);
+const build = query.get("build");
+const repeats = Number(query.get("repeats") ?? 5);
+const TEXTS = [
+  "はじめまして、これはブラウザの中で動く、小さな音声合成のモデルです。",
+  "今日は何をしますか？ 一緒に散歩に行きませんか？",
+  "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。",
+  "雨が降ってきたので、飴を買いに行った。橋の端を、箸を持って歩く。",
+  "2、3日で1500円の本が届きます。電話番号は03-1234-5678です。",
+  "生麦生米生卵。隣の客はよく柿食う客だ。",
+  "明日の東京は晴れのち曇り。最高気温は十八度で、夜は少し冷えるでしょう。",
+  "まもなく、二番線に電車がまいります。黄色い線の内側まで、お下がりください。",
+  "YouTubeとTwitterで新しいニュースを見ました。",
+  "「本当に？」と彼女は聞いた。「うん、本当だよ」と僕は答えた。",
+  "第3四半期の売上は前年比120%増の45億円でした。",
+  "昔々、ある山奥の小さな村に、年老いた木こりとその妻が暮らしていました、木こりは毎朝早く起きて、霧の立ち込める森へ斧を担いで出かけ、日が暮れるまで黙々と木を切り続けました。",
+];
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+window.bench = (async () => {
+  const yomi = await import(`/dist/yomi/web/${build}/chibi_yomi.js`);
+  await yomi.default({ module_or_path: `/dist/yomi/web/${build}/chibi_yomi_bg.wasm` });
+  const [file, words] = await Promise.all([fetch(query.get("yomi")).then((r) => r.arrayBuffer()), fetch(query.get("words")).then((r) => r.text())]);
+  const at = yomi.reserve(file.byteLength);
+  new Uint8Array(yomi.wasm_memory().buffer, at, file.byteLength).set(new Uint8Array(file));
+  let start = performance.now();
+  const reader = yomi.Reader.from_reserved();
+  reader.set_dictionary(words);
+  const loadMs = performance.now() - start;
+  const sentences = TEXTS.flatMap((text) => JA.sentences(JA.finished(text))).map((s) => s.normalize("NFKC").trim());
+  // The first sentence runs before any is timed: the browser compiles the busy code fully only once it has run.
+  reader.read_layer1(sentences[0]);
+  const lines = [], times = [];
+  let characters = 0, total = 0;
+  for (const sentence of sentences) {
+    const runs = Array.from({ length: repeats }, () => {
+      const begin = performance.now();
+      reader.read_layer1(sentence);
+      return performance.now() - begin;
+    });
+    const ms = median(runs);
+    times.push(ms);
+    total += ms;
+    characters += [...sentence].length;
+    lines.push(`  ${[...sentence].length} characters in ${ms.toFixed(1)} ms | ${sentence}`);
+  }
+  const memory = yomi.wasm_memory().buffer.byteLength / 1e6;
+  lines.unshift(`${sentences.length} sentences: ${median(times).toFixed(1)} ms per sentence (median), ${(total / characters).toFixed(2)} ms per character, ` +
+                `loaded in ${loadMs.toFixed(0)} ms, wasm memory ${memory.toFixed(1)} MB`);
+  return { lines, ms_per_sentence: median(times), ms_per_character: total / characters, load_ms: loadMs, wasm_memory_mb: memory,
+           user_agent: navigator.userAgent };
+})();
+</script>

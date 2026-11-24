@@ -1,0 +1,14 @@
+[project]
+name = "reference-llm"
+version = "0"
+description = "Converts chibi-llm checkpoints to layout-2 GGUF files"
+requires-python = ">=3.11"
+dependencies = ["chibi-llm", "chibi-reference"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+# The model repository at the commit whose package is the reference; raising it is a commit of its own.
+chibi-llm = { git = "ssh://git@github.com/simulacra-inc/chibi-llm", rev = "4ea256c8e722518649d198be99537d104e607a01" }
+chibi-reference = { path = "../common", editable = true }

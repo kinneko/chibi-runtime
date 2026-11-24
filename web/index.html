@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>chibi-runtime</title>
+<meta name="theme-color" content="#eef3fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a1120" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232563eb'/%3E%3Crect x='10' y='10' width='12' height='12' rx='3' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3Cpath d='M13 6v4M19 6v4M13 22v4M19 22v4M6 13h4M6 19h4M22 13h4M22 19h4' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<div class="frame">
+  <header class="top">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" class="fill-accent"/><rect x="10" y="10" width="12" height="12" rx="3" fill="none" class="stroke-on-accent" stroke-width="2.2"/><path d="M13 6v4M19 6v4M13 22v4M19 22v4M6 13h4M6 19h4M22 13h4M22 19h4" class="stroke-on-accent" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <span class="name">chibi-runtime</span>
+    <nav class="seg tabs" aria-label="Runtime">
+      <button data-tab="llm">LLM</button><button data-tab="asr">ASR</button><button data-tab="tts">TTS</button><button data-tab="yomi">Yomi</button>
+    </nav>
+  </header>
+
+  <section class="tab" id="llm" hidden>
+    <main class="card">
+      <div class="stage">
+        <div class="output"><p class="empty">Send a message to start a conversation.</p></div>
+        <div class="panel" data-panel="settings" hidden>
+          <div class="panel-head"><span>Settings</span></div>
+          <div class="fields">
+            <label>Temperature<input name="temperature" type="number" min="0" max="2" step="0.1"></label>
+            <label>Top-k<input name="topK" type="number" min="0" max="16000" step="1"></label>
+            <label>Top-p<input name="topP" type="number" min="0" max="1" step="0.05"></label>
+            <label>Repetition penalty<input name="penalty" type="number" min="1" max="2" step="0.05"></label>
+            <label>Max tokens<input name="max" type="number" min="1" max="512" step="1"></label>
+            <label>Turns kept<input name="keep" type="number" min="1" max="16" step="1"></label>
+          </div>
+          <label class="wide">Character<textarea name="card" rows="3"></textarea></label>
+        </div>
+        <div class="panel" data-panel="details" hidden><div class="panel-head"><span>Details</span></div><dl class="details"></dl></div>
+      </div>
+      <div class="strip">
+        <dl class="metrics"></dl>
+        <div class="toggles">
+          <button class="toggle" type="button" data-opens="settings" aria-expanded="false">Settings</button>
+          <button class="toggle" type="button" data-opens="details" aria-expanded="false">Details</button>
+          <button class="toggle" type="button" name="reset">Start over</button>
+        </div>
+      </div>
+      <form class="controls">
+        <span class="picker" data-family="llm"></span>
+        <input class="field grow" name="text" type="text" placeholder="Message" autocomplete="off" aria-label="Message">
+        <button class="primary" type="submit" name="send" disabled>Send</button>
+      </form>
+    </main>
+    <nav class="chips" aria-label="Examples"><span class="chips-label">Examples</span><div class="chip-row"></div></nav>
+    <p class="status" role="status"></p>
+  </section>
+
+  <section class="tab" id="asr" hidden>
+    <main class="card">
+      <div class="stage">
+        <div class="output"><p class="empty">Record, open an audio file, or pick a sample below.</p></div>
+        <div class="panel" data-panel="details" hidden><div class="panel-head"><span>Details</span></div><dl class="details"></dl></div>
+      </div>
+      <div class="strip">
+        <dl class="metrics"></dl>
+        <div class="toggles">
+          <button class="toggle" type="button" name="noise" aria-pressed="false">Noise suppression</button>
+          <button class="toggle" type="button" data-opens="details" aria-expanded="false">Details</button>
+        </div>
+      </div>
+      <div class="controls">
+        <span class="picker" data-family="asr"></span>
+        <div class="seg" role="radiogroup" aria-label="Output">
+          <button data-mode="sel" class="on">Rescored</button><button data-mode="beam">Decoder</button><button data-mode="ctc">CTC</button>
+        </div>
+        <div class="end">
+          <button class="icon" type="button" name="open" aria-label="Open an audio file" title="Open an audio file">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V9"/><path d="m7 13 5-5 5 5"/><path d="M5 4h14"/></svg>
+          </button>
+          <input type="file" name="file" accept="audio/*" hidden>
+          <button class="primary" type="button" name="record" disabled>Record</button>
+        </div>
+      </div>
+    </main>
+    <nav class="chips" aria-label="Samples"><span class="chips-label">Samples</span><div class="chip-row"></div></nav>
+    <p class="status" role="status"></p>
+  </section>
+
+  <section class="tab" id="tts" hidden>
+    <main class="card">
+      <div class="stage">
+        <textarea class="writing" name="text" spellcheck="false" aria-label="Text to read" placeholder="Type Japanese text to read"></textarea>
+        <div class="panel" data-panel="phonemes" hidden><div class="panel-head"><span>Phonemes</span><span>H high · L low · F high, then a fall</span></div><div class="phonemes"></div></div>
+        <div class="panel" data-panel="details" hidden><div class="panel-head"><span>Details</span></div><dl class="details"></dl></div>
+      </div>
+      <div class="strip">
+        <div class="clip" hidden>
+          <button class="icon play" type="button" name="play" aria-label="Play the clip" title="Play the clip">
+            <svg class="when-paused" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>
+            <svg class="when-playing" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>
+          </button>
+          <canvas class="wave" aria-hidden="true"></canvas>
+          <a class="icon" name="download" download="chibi-tts.wav" aria-label="Save as WAV" title="Save as WAV">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          </a>
+        </div>
+        <dl class="metrics"></dl>
+        <div class="toggles">
+          <button class="toggle" type="button" data-opens="phonemes" aria-expanded="false">Phonemes</button>
+          <button class="toggle" type="button" data-opens="details" aria-expanded="false">Details</button>
+        </div>
+      </div>
+      <div class="controls">
+        <span class="picker" data-family="tts"></span>
+        <div class="seg voices" role="radiogroup" aria-label="Voice"></div>
+        <label class="speed">Speed<input type="range" name="speed" min="0.7" max="1.4" step="0.05" value="1"><output name="speed-value">x1.00</output></label>
+        <div class="end"><button class="primary" type="button" name="speak" disabled>Synthesize</button></div>
+      </div>
+    </main>
+    <nav class="chips" aria-label="Examples"><span class="chips-label">Examples</span><div class="chip-row"></div></nav>
+    <p class="status" role="status"></p>
+    <audio hidden></audio>
+  </section>
+
+  <section class="tab" id="yomi" hidden>
+    <main class="card">
+      <div class="stage">
+        <div class="output"><p class="empty">Type a sentence or pick an example to see its reading.</p></div>
+        <div class="panel" data-panel="details" hidden><div class="panel-head"><span>Details</span></div><dl class="details"></dl></div>
+      </div>
+      <div class="strip">
+        <dl class="metrics"></dl>
+        <div class="toggles"><button class="toggle" type="button" data-opens="details" aria-expanded="false">Details</button></div>
+      </div>
+      <form class="controls">
+        <span class="picker" data-family="yomi"></span>
+        <input class="field grow" name="text" type="text" placeholder="Japanese text" autocomplete="off" aria-label="Japanese text">
+        <button class="primary" type="submit" name="read" disabled>Read</button>
+      </form>
+    </main>
+    <nav class="chips" aria-label="Examples"><span class="chips-label">Examples</span><div class="chip-row"></div></nav>
+    <p class="status" role="status"></p>
+  </section>
+</div>
+<script type="module" src="/web/page.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+/target/
+/dist/
+node_modules/
+*.gguf
+/models.local.json
+/reference/*/out/
+.venv/
+__pycache__/
+*.egg-info/

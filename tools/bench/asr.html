@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chibi-asr bench</title>
+<script type="module">
+// node tools/bench/browser.mjs asr --file model=<model.gguf> --file audio=<audio.bin> --file meta=<audio.json> [--build relaxed]
+//   [--param limit=N] [--param warmup=N] [--out result.json]
+// audio.bin and audio.json come from the chibi-asr repository's `runtime/check.py data`. The first `limit` utterances are
+// transcribed one by one after `warmup` of them, and the result keeps every utterance's output under `rows`, so that
+// `check.py score` can score it.
+const query = new URLSearchParams(location.search);
+const build = query.get("build");
+const limit = Number(query.get("limit") ?? "500");
+const warmup = Number(query.get("warmup") ?? "3");
+// fbank: log-mel; encoder: subsampling, the blocks and the last norm; heads: both CTC heads and their greedy texts; prefix: the
+// display CTC's prefix beam search; cross: the decoder's cross-attention K and V; beam: the decoder's beam search; score: the
+// candidates' remaining decoder nodes, their CTC forward and the choice. selection is what the end of an utterance waits for.
+const STAGES = ["fbank", "encoder", "heads", "prefix", "cross", "beam", "score"];
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const mb = (bytes) => (bytes / 1e6).toFixed(1);
+window.bench = (async () => {
+  const wasm = await import(`/dist/asr/web/${build}/chibi_asr.js`);
+  await wasm.default({ module_or_path: `/dist/asr/web/${build}/chibi_asr_bg.wasm` });
+  const memoryBefore = wasm.wasm_memory().buffer.byteLength;
+  const [bytes, meta, audio] = await Promise.all([
+    fetch(query.get("model")).then((r) => r.arrayBuffer()),
+    fetch(query.get("meta")).then((r) => r.json()),
+    fetch(query.get("audio")).then((r) => r.arrayBuffer()).then((b) => new Int16Array(b)),
+  ]);
+  const start = performance.now();
+  const pointer = wasm.reserve(bytes.byteLength);
+  new Uint8Array(wasm.wasm_memory().buffer, pointer, bytes.byteLength).set(new Uint8Array(bytes));
+  const recognizer = wasm.Recognizer.from_reserved();
+  const loadMs = performance.now() - start;
+  const memoryLoaded = wasm.wasm_memory().buffer.byteLength;
+  const heapLoaded = wasm.heap()[0];
+  const count = Math.min(limit, meta.off.length - 1);
+  const utterance = (k) => audio.subarray(meta.off[k], meta.off[k + 1]);
+  // The browser compiles the busy code fully only once it has run, so the first utterances are not timed.
+  for (let k = 0; k < Math.min(warmup, count); k++) recognizer.recognize(utterance(k));
+  wasm.reset_peak();
+  const rows = [];
+  for (let k = 0; k < count; k++) {
+    const s = performance.now();
+    const out = JSON.parse(recognizer.recognize(utterance(k)));
+    out.wall = performance.now() - s;
+    out.seconds = (meta.off[k + 1] - meta.off[k]) / 16000;
+    rows.push(out);
+  }
+  const memoryAfter = wasm.wasm_memory().buffer.byteLength;
+  const heapPeak = wasm.heap()[1];
+
+  const total = (r) => STAGES.reduce((s, k) => s + r.time[k], 0);
+  const pick = {
+    ...Object.fromEntries(STAGES.map((k) => [k, (r) => r.time[k]])),
+    selection: (r) => r.time.prefix + r.time.cross + r.time.beam + r.time.score,
+    total,
+    wall: (r) => r.wall,
+  };
+  const stages = Object.fromEntries(Object.entries(pick).map(([key, get]) => {
+    const xs = rows.map(get);
+    return [key, { median: median(xs), max: Math.max(...xs), sum: xs.reduce((a, b) => a + b, 0) }];
+  }));
+  const seconds = rows.reduce((s, r) => s + r.seconds, 0);
+  const encoderRtf = { median: median(rows.map((r) => r.time.encoder / 1000 / r.seconds)), overall: stages.encoder.sum / 1000 / seconds };
+  const totalRtf = { median: median(rows.map((r) => total(r) / 1000 / r.seconds)), overall: stages.total.sum / 1000 / seconds };
+  const nodes = { median: median(rows.map((r) => r.nodes[0])), beamComputed: median(rows.map((r) => r.nodes[1])),
+                  scoreComputed: median(rows.map((r) => r.nodes[2])) };
+  const kinds = JSON.parse(recognizer.kinds());
+  const keys = Object.keys(pick);
+  const lines = [
+    `model ${mb(bytes.byteLength)} MB, tensors ${JSON.stringify(kinds)}; ${rows.length} utterances, ` +
+      `${seconds.toFixed(0)} s of audio (median ${median(rows.map((r) => r.seconds)).toFixed(2)} s, max ${Math.max(...rows.map((r) => r.seconds)).toFixed(2)} s)`,
+    `  load ${loadMs.toFixed(0)} ms; wasm memory ${mb(memoryBefore)} -> ${mb(memoryLoaded)} MB after load -> ${mb(memoryAfter)} MB after decoding; ` +
+      `heap ${mb(heapLoaded)} MB after load, peak ${mb(heapPeak)} MB`,
+    "  ms per utterance  " + keys.map((k) => k.padStart(9)).join(""),
+    "  median           " + keys.map((k) => stages[k].median.toFixed(1).padStart(9)).join(""),
+    "  max              " + keys.map((k) => stages[k].max.toFixed(1).padStart(9)).join(""),
+    `  encoder RTF ${encoderRtf.median.toFixed(4)} (median), ${encoderRtf.overall.toFixed(4)} (overall); ` +
+      `all stages RTF ${totalRtf.median.toFixed(4)} (median), ${totalRtf.overall.toFixed(4)} (overall)`,
+    `  decoder tree nodes (median): ${nodes.median} made, ${nodes.beamComputed} computed in the beam search, ${nodes.scoreComputed} more for the candidates`,
+  ];
+  return { lines, build, file_bytes: bytes.byteLength, kinds, load_ms: loadMs, memory_before: memoryBefore,
+           memory_loaded: memoryLoaded, memory_after: memoryAfter, heap_loaded: heapLoaded, heap_peak: heapPeak,
+           utterances: rows.length, audio_seconds: seconds, stages, encoder_rtf: encoderRtf, total_rtf: totalRtf, nodes,
+           user_agent: navigator.userAgent, rows };
+})();
+</script>

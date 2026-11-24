@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chibi-runtime package</title>
+<script type="module">
+// node tools/bench/browser.mjs package --file asr=<chibi-asr-int8.gguf> --file tts=<chibi-tts-int4.gguf>
+//   --file yomi=<chibi-yomi-int4.gguf> --file words=<words.tsv> --file llm=<chibi-llm-int8.gguf> --file audio=<16 kHz WAVE>
+// Each model through the npm package's modules, by the catalog's names: loaded once from /files/ and once more, which
+// Cache Storage answers, with the time each load took and what each model makes of one input.
+import { fetchText } from "/js/index.mjs";
+import { load as loadAsr } from "/js/asr.mjs";
+import { load as loadLlm } from "/js/llm.mjs";
+import { load as loadTts } from "/js/tts.mjs";
+import { load as loadYomi } from "/js/yomi.mjs";
+
+const fetched = () => performance.getEntriesByType("resource").filter((e) => e.name.includes("/files/")).length;
+const CARD = "名前はミオ、年齢は十九歳、一人称はわたし、口調はやわらかいくだけた口調（〜だね、〜かな、〜よ）、性格は明るく落ち着いていて、やさしい、好きなものは温かいお茶、部屋で育てている小さな観葉植物、苦手なものは朝早く起きること。";
+
+window.bench = (async () => {
+  await caches.delete("chibi-runtime");
+  const lines = [];
+  const twice = async (name, load) => {
+    const out = [];
+    for (const pass of ["network", "cache"]) {
+      const [before, start] = [fetched(), performance.now()];
+      out.push(await load());
+      lines.push(`${name} from the ${pass}: ${(performance.now() - start).toFixed(0)} ms, ${fetched() - before} files fetched`);
+    }
+    return out[1];
+  };
+  const pcm = new Uint8Array(await (await fetch("/files/audio")).arrayBuffer()).slice(44);
+  const recognizer = await twice("chibi-asr", () => loadAsr("chibi-asr", { url: "/files/asr" }));
+  lines.push(`  ${JSON.parse(recognizer.recognize(new Int16Array(pcm.buffer))).sel}`);
+  const words = await fetchText("chibi-yomi:words", { url: "/files/words" });
+  const reader = await twice("chibi-yomi", () => loadYomi("chibi-yomi", { url: "/files/yomi", words }));
+  lines.push(`  ${JSON.parse(reader.read("mailで今日はいい天気ですねと送った。")).tokens}`);
+  const speaker = await twice("chibi-tts", () => loadTts("chibi-tts", { url: "/files/tts", reader }));
+  const spoken = speaker.speak("こんにちは。今日はいい天気ですね。", { voice: "mio" });
+  lines.push(`  ${(spoken.audio.length / spoken.sampleRate).toFixed(2)} s of audio at ${spoken.sampleRate} Hz`);
+  const chat = await twice("chibi-llm", () => loadLlm("chibi-llm", { url: "/files/llm", seed: 1 }));
+  lines.push(`  ${chat.reply(CARD, [{ role: "user", content: "おはよう、ミオ。" }], { greedy: true })}`);
+  return { lines, cached: (await (await caches.open("chibi-runtime")).keys()).map((r) => r.url), user_agent: navigator.userAgent };
+})();
+</script>

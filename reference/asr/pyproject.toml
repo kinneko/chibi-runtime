@@ -1,0 +1,14 @@
+[project]
+name = "reference-asr"
+version = "0"
+description = "Converts chibi-asr checkpoints to layout-2 GGUF files and dumps the reference's stages"
+requires-python = ">=3.11"
+dependencies = ["chibi-asr", "chibi-reference"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+# The model repository at the commit whose package is the reference; raising it is a commit of its own.
+chibi-asr = { git = "ssh://git@github.com/simulacra-inc/chibi-asr", rev = "dc7c40d7f9cf8944f592e74a3b016e8479cb682c" }
+chibi-reference = { path = "../common", editable = true }

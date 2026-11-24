@@ -1,0 +1,111 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chibi-tts bench</title>
+<script type="module">
+// node tools/bench/browser.mjs tts --file model=<model.gguf> --file yomi=<yomi.gguf> --file words=<yomi-words.tsv>
+//   [--build relaxed] [--param repeats=3]
+// Reads the demo page's examples as its worker does (chibi-yomi, js/frontend.js, the voice model) with every voice, and
+// gives the page's real-time factor: seconds of audio made per second.
+import * as JA from "/js/frontend.js";
+
+const query = new URLSearchParams(location.search);
+const build = query.get("build");
+const repeats = Number(query.get("repeats") ?? 3);
+const EXAMPLES = [
+  "はじめまして、これはブラウザの中で動く、小さな音声合成のモデルです。",
+  "今日は何をしますか？ 一緒に散歩に行きませんか？",
+  "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。",
+  "雨が降ってきたので、飴を買いに行った。橋の端を、箸を持って歩く。",
+  "2、3日で1500円の本が届きます。電話番号は03-1234-5678です。",
+  "生麦生米生卵。隣の客はよく柿食う客だ。",
+  "明日の東京は晴れのち曇り。最高気温は十八度で、夜は少し冷えるでしょう。",
+  "まもなく、二番線に電車がまいります。黄色い線の内側まで、お下がりください。",
+];
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+const load = async (name) => {
+  const wasm = await import(`/dist/${name}/web/${build}/chibi_${name}.js`);
+  await wasm.default({ module_or_path: `/dist/${name}/web/${build}/chibi_${name}_bg.wasm` });
+  return wasm;
+};
+const place = (wasm, bytes) => {
+  const at = wasm.reserve(bytes.byteLength);
+  new Uint8Array(wasm.wasm_memory().buffer, at, bytes.byteLength).set(new Uint8Array(bytes));
+};
+
+window.bench = (async () => {
+  const [tts, yomi, model, file, words] = await Promise.all([
+    load("tts"), load("yomi"),
+    fetch(query.get("model")).then((r) => r.arrayBuffer()),
+    fetch(query.get("yomi")).then((r) => r.arrayBuffer()),
+    fetch(query.get("words")).then((r) => r.text()),
+  ]);
+  place(yomi, file);
+  let start = performance.now();
+  const reader = yomi.Reader.from_reserved();
+  reader.set_dictionary(words);
+  const yomiLoadMs = performance.now() - start;
+  place(tts, model);
+  start = performance.now();
+  const synthesizer = tts.Synthesizer.from_reserved();
+  const ttsLoadMs = performance.now() - start;
+  const config = { symbols: synthesizer.symbols(), max_tokens: synthesizer.max_tokens(), voices: synthesizer.voices(),
+                   sample_rate: synthesizer.sample_rate() };
+  const read = JA.reader(config.symbols);
+  const levels = synthesizer.pitch_values();
+
+  // As the worker's fit: a sentence too long for the model is read again in pieces.
+  const fit = (sentence, times) => {
+    const begin = performance.now();
+    const layer = JSON.parse(reader.read_layer1(sentence.normalize("NFKC").trim()));
+    times.push(performance.now() - begin);
+    const result = layer.symbols.length ? read.fromLayer1(layer.symbols, layer.pitch, levels) : null;
+    if (!result) return [];
+    if (result.ids.length <= config.max_tokens - 12) return [result];
+    return JA.shorter(sentence).flatMap((piece) => fit(piece, times));
+  };
+  const speak = (text, voice) => {
+    const yomiTimes = [];
+    let samples = 0, synthMs = 0;
+    const begin = performance.now();
+    for (const sentence of JA.sentences(JA.finished(text))) {
+      for (const phones of fit(sentence, yomiTimes)) {
+        const mark = performance.now();
+        const audio = synthesizer.synthesize(Uint32Array.from(phones.ids), Uint32Array.from(phones.stress), voice, 1, 0, 1, 0,
+                                             new Float32Array(0), new Float32Array(0));
+        synthMs += performance.now() - mark;
+        samples += audio.length;
+      }
+    }
+    return { totalMs: performance.now() - begin, yomiMs: yomiTimes.reduce((a, b) => a + b, 0), yomiTimes, synthMs,
+             seconds: samples / config.sample_rate };
+  };
+
+  // The worker reads one short text before it is ready: the browser compiles the busy code fully only once it has run.
+  speak("こんにちは。", 0);
+  const lines = [], perVoice = [];
+  const sentenceMs = [];
+  for (const [voice, name] of config.voices.entries()) {
+    let seconds = 0, total = 0, synth = 0, yomiMs = 0;
+    for (const text of EXAMPLES) {
+      const runs = Array.from({ length: repeats }, () => speak(text, voice));
+      const r = runs.find((x) => x.totalMs === median(runs.map((y) => y.totalMs)));
+      seconds += r.seconds;
+      total += r.totalMs;
+      synth += r.synthMs;
+      yomiMs += r.yomiMs;
+      sentenceMs.push(...r.yomiTimes);
+      if (voice === 0) lines.push(`  ${r.seconds.toFixed(2)} s of audio in ${r.totalMs.toFixed(0)} ms (chibi-yomi ${r.yomiMs.toFixed(0)} ms, ` +
+                                  `model ${r.synthMs.toFixed(0)} ms), x${(r.seconds * 1000 / r.totalMs).toFixed(1)} | ${text}`);
+    }
+    perVoice.push({ voice: name, audio_seconds: seconds, total_ms: total, synth_ms: synth, yomi_ms: yomiMs, speed: seconds * 1000 / total,
+                    model_speed: seconds * 1000 / synth });
+  }
+  const memory = { yomi: yomi.wasm_memory().buffer.byteLength / 1e6, tts: tts.wasm_memory().buffer.byteLength / 1e6 };
+  lines.unshift(...perVoice.map((v) => `${v.voice}: ${v.audio_seconds.toFixed(1)} s of audio in ${(v.total_ms / 1000).toFixed(2)} s, ` +
+                                         `real-time factor x${v.speed.toFixed(1)} (the model alone x${v.model_speed.toFixed(1)}), chibi-yomi ${v.yomi_ms.toFixed(0)} ms`),
+                `chibi-yomi ${median(sentenceMs).toFixed(1)} ms per sentence (median of ${sentenceMs.length}), loaded in ${yomiLoadMs.toFixed(0)} ms; ` +
+                `the model loaded in ${ttsLoadMs.toFixed(0)} ms; wasm memory: chibi-yomi ${memory.yomi.toFixed(1)} MB, the model ${memory.tts.toFixed(1)} MB`);
+  return { lines, voices: perVoice, yomi_ms_per_sentence: median(sentenceMs), yomi_load_ms: yomiLoadMs, tts_load_ms: ttsLoadMs,
+           wasm_memory_mb: memory, user_agent: navigator.userAgent };
+})();
+</script>
