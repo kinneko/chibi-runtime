@@ -17,7 +17,9 @@ function agreed(a, b) {
  * The text of a recording while it goes on. Each caption is written over the whole recording so far, so a later one may
  * rewrite the end of an earlier one, and it ends in 。 only because the audio stops there for now, which goes. What two
  * captions in a row agree on is shown as said; the rest is fainter. New characters come in one at a time, so that the
- * text runs on between captions instead of jumping at each.
+ * text runs on between captions instead of jumping at each. A caption no longer than the text shown is let be: once
+ * the speaker stops, captions of the same audio keep swapping its last words, which flickered on screen; the final text
+ * puts right what they would have.
  */
 function liveText(view) {
   const text = view.item.querySelector(".text");
@@ -35,8 +37,10 @@ function liveText(view) {
   };
   return {
     update(words) {
+      const next = words.replace(/[。、．，！？!?]+$/u, "");
+      if (next.length <= target.length) return;
       previous = target;
-      target = words.replace(/[。、．，！？!?]+$/u, "");
+      target = next;
       shown = Math.min(shown, agreed(previous, target));
       clearInterval(timer);
       timer = setInterval(() => {
