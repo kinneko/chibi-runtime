@@ -1,10 +1,56 @@
 // The ASR tab: the microphone or an audio file, written down by chibi-asr. While recording, the streaming CTC shows the
-// utterance so far; at the end, recognize gives the CTC, the decoder's best and the rescored text, any of which can be
-// shown afterwards.
+// utterance so far, without its reading; at the end, recognize gives the CTC, the decoder's best and the rescored text,
+// any of which can be shown afterwards.
 import { buildName, chips, details, mb, metrics, models, ms, picker, say, turn, worker } from "./page.mjs";
 
 const RATE = 16000;
 const MODES = { sel: (r) => r.sel, beam: (r) => r.beam[0]?.[0] ?? "", ctc: (r) => r.ctc };
+
+/** How many characters at the start of two texts are the same. */
+function agreed(a, b) {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return n;
+}
+
+/**
+ * The text of a recording while it goes on. Each caption is written over the whole recording so far, so a later one may
+ * rewrite the end of an earlier one, and it ends in 。 only because the audio stops there for now, which goes. What two
+ * captions in a row agree on is shown as said; the rest is fainter. New characters come in one at a time, so that the
+ * text runs on between captions instead of jumping at each.
+ */
+function liveText(view) {
+  const text = view.item.querySelector(".text");
+  const said = document.createElement("span");
+  const saying = Object.assign(document.createElement("span"), { className: "saying" });
+  text.replaceChildren(said, saying);
+  let previous = "";
+  let target = "";
+  let shown = 0;
+  let timer = 0;
+  const draw = () => {
+    const sure = Math.min(shown, agreed(previous, target));
+    said.textContent = target.slice(0, sure);
+    saying.textContent = target.slice(sure, shown);
+  };
+  return {
+    update(words) {
+      previous = target;
+      target = words.replace(/[。、．，！？!?]+$/u, "");
+      shown = Math.min(shown, agreed(previous, target));
+      clearInterval(timer);
+      timer = setInterval(() => {
+        if (shown < target.length) shown++;
+        else clearInterval(timer);
+        draw();
+      }, 40);
+      draw();
+    },
+    stop() {
+      clearInterval(timer);
+    },
+  };
+}
 
 /** Any audio file as 16 kHz mono 16-bit samples. */
 async function decode(bytes) {
@@ -25,6 +71,7 @@ export function mount(section) {
   let last = null;
   let partial = null;
   let live = null;
+  let caption = null;
   let mic = null;
   let mode = "sel";
   const results = [];
@@ -56,13 +103,17 @@ export function mount(section) {
       field("record").disabled = false;
       show();
     } else if (data.type === "partial") {
-      live ??= turn(section, "model", true);
-      live.set(data.ctc, data.kana);
+      if (!live) {
+        live = turn(section, "model", true);
+        caption = liveText(live);
+      }
+      caption.update(data.ctc);
       partial = data;
       show();
     } else if (data.type === "final") {
+      caption?.stop();
       const entry = { data, view: live ?? turn(section, "model") };
-      live = null;
+      [live, caption] = [null, null];
       entry.view.settle();
       results.push(entry);
       paint(entry);

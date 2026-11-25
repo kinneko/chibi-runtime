@@ -6,13 +6,16 @@ import { build, fetchBytes, memoryMB, place, runtime } from "../js/load.mjs";
 const DIST = new URL("../dist", import.meta.url).href;
 
 const RATE = 16000;
-const PARTIAL_EVERY = 0.64 * RATE;
+const PARTIAL_EVERY = 0.4 * RATE;
+// How far the samples handled may lag the clock before a caption is skipped.
+const LATE = 0.25;
 
 let wasm = null;
 let recognizer = null;
 let parts = null;
 let length = 0;
 let sincePartial = 0;
+let startedAt = 0;
 const post = (message) => postMessage(message);
 
 function int16(chunks, total) {
@@ -46,10 +49,15 @@ function recognize(samples, source) {
 
 function feed(samples) {
   if (!parts) return;
+  if (length === 0) startedAt = performance.now() - (samples.length / RATE) * 1000;
   parts.push(samples);
   length += samples.length;
   sincePartial += samples.length;
   if (sincePartial < PARTIAL_EVERY) return;
+  // The microphone sends in real time, and a caption runs over the whole recording so far, so it takes longer as the
+  // recording grows: on a Pixel 8a, past 8 s it took longer than the 0.64 s between two (2026-11-25). The samples then
+  // queued without end, and Stop waited behind them. A caption waits while the samples handled lag the clock.
+  if ((performance.now() - startedAt) / 1000 - length / RATE > LATE) return;
   sincePartial = 0;
   const started = performance.now();
   const partial = JSON.parse(recognizer.stream(int16(parts, length)));

@@ -65,6 +65,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .turn.user { display: flex; justify-content: flex-end; }
 .turn.user .text { max-width: 80%; padding: 8px 16px; border-radius: 20px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .turn.pending .text { color: var(--muted); }
+.turn.pending .text .saying { color: var(--faint); }
 .turn .sub { font-size: 12px; line-height: 1.6; color: var(--faint); }
 .turn .meta { margin-top: 2px; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 
