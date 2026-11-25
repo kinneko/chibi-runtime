@@ -1,9 +1,12 @@
 // chibi-tts with chibi-yomi as its reader, in a worker, reading as chibi-tts's demo does through the package's Speaker:
 // sentences, chibi-yomi's layer 1, js/frontend.js, then the voice model. In: {type: "load", url, yomi: {url, words}},
 // {type: "speak", text, voice, speed}. Out: status, loaded, sentence, done, error.
-import { build, fetchBytes, memoryMB, place, runtime } from "/js/load.mjs";
-import { finished, sentences } from "/js/frontend.js";
-import { Speaker, limitPeak } from "/js/tts.mjs";
+import { build, fetchBytes, memoryMB, place, runtime } from "../js/load.mjs";
+import { finished, sentences } from "../js/frontend.js";
+import { Speaker, limitPeak } from "../js/tts.mjs";
+
+// The wasm builds, in dist/ beside js/, wherever the page is served.
+const DIST = new URL("../dist", import.meta.url).href;
 
 let tts = null;
 let yomi = null;
@@ -12,7 +15,7 @@ const post = (message, transfer) => postMessage(message, transfer ?? []);
 
 async function load({ url, yomi: chosen }) {
   const started = performance.now();
-  [tts, yomi] = await Promise.all([runtime("tts"), runtime("yomi")]);
+  [tts, yomi] = await Promise.all([runtime("tts", DIST), runtime("yomi", DIST)]);
   const [bytes, yomiBytes, words] = await Promise.all([
     fetchBytes(url, (f) => post({ type: "status", text: `Loading ${Math.round(f * 100)}%` })),
     fetchBytes(chosen.url),

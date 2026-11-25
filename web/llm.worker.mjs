@@ -1,7 +1,10 @@
 // chibi-llm in a worker. In: {type: "load", url}, {type: "reply", id, prompt, temperature, topK, topP, penalty, max}, {type: "stop"},
 // {type: "reset"}. Out: status, loaded (with the file's chat format and sampling settings as defaults), token (the reply so
 // far), done, error.
-import { build, fetchBytes, memoryMB, place, runtime } from "/js/load.mjs";
+import { build, fetchBytes, memoryMB, place, runtime } from "../js/load.mjs";
+
+// The wasm builds, in dist/ beside js/, wherever the page is served.
+const DIST = new URL("../dist", import.meta.url).href;
 
 let wasm = null;
 let llm = null;
@@ -17,7 +20,7 @@ const yieldNow = () => new Promise((resolve) => {
 
 async function load({ url }) {
   const started = performance.now();
-  wasm = await runtime("llm");
+  wasm = await runtime("llm", DIST);
   const bytes = await fetchBytes(url, (f) => post({ type: "status", text: `Loading ${Math.round(f * 100)}%` }));
   const fetched = performance.now();
   place(wasm, bytes);

@@ -16,8 +16,6 @@ const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
   ".wasm": "application/wasm", ".json": "application/json", ".tsv": "text/tab-separated-values; charset=utf-8",
 };
-// The page's tabs, each at its own path.
-const TABS = ["llm", "asr", "tts", "yomi"];
 const argv = process.argv.slice(2);
 const port = Number(argv[argv.indexOf("--port") + 1]) || 8800;
 
@@ -42,7 +40,7 @@ for (const model of listed) {
 
 const server = createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  if (path === "/" || TABS.includes(path.slice(1))) {
+  if (path === "/") {
     const page = join(ROOT, "web/index.html");
     res.writeHead(200, { "Content-Type": TYPES[".html"], "Content-Length": statSync(page).size, "Cache-Control": "no-cache" });
     createReadStream(page).pipe(res);

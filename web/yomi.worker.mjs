@@ -1,6 +1,9 @@
 // chibi-yomi in a worker. In: {type: "load", url, words}, {type: "read", text}. Out: status, loaded, read, error.
-import { build, fetchBytes, memoryMB, place, runtime } from "/js/load.mjs";
-import { finished, sentences } from "/js/frontend.js";
+import { build, fetchBytes, memoryMB, place, runtime } from "../js/load.mjs";
+import { finished, sentences } from "../js/frontend.js";
+
+// The wasm builds, in dist/ beside js/, wherever the page is served.
+const DIST = new URL("../dist", import.meta.url).href;
 
 let yomi = null;
 let reader = null;
@@ -8,7 +11,7 @@ const post = (message) => postMessage(message);
 
 async function load({ url, words }) {
   const started = performance.now();
-  yomi = await runtime("yomi");
+  yomi = await runtime("yomi", DIST);
   const [bytes, list] = await Promise.all([
     fetchBytes(url, (f) => post({ type: "status", text: `Loading ${Math.round(f * 100)}%` })),
     fetch(words).then((r) => r.text()),

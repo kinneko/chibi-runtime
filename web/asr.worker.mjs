@@ -1,6 +1,9 @@
 // chibi-asr in a worker. In: {type: "load", url}, {type: "port", port} (the microphone's 16 kHz samples), {type: "start"},
 // {type: "stop"}, {type: "audio", samples} (a whole clip at 16 kHz). Out: status, loaded, partial, final, error.
-import { build, fetchBytes, memoryMB, place, runtime } from "/js/load.mjs";
+import { build, fetchBytes, memoryMB, place, runtime } from "../js/load.mjs";
+
+// The wasm builds, in dist/ beside js/, wherever the page is served.
+const DIST = new URL("../dist", import.meta.url).href;
 
 const RATE = 16000;
 const PARTIAL_EVERY = 0.64 * RATE;
@@ -24,7 +27,7 @@ function int16(chunks, total) {
 
 async function load({ url }) {
   const started = performance.now();
-  wasm = await runtime("asr");
+  wasm = await runtime("asr", DIST);
   const bytes = await fetchBytes(url, (f) => post({ type: "status", text: `Loading ${Math.round(f * 100)}%` }));
   const fetched = performance.now();
   place(wasm, bytes);

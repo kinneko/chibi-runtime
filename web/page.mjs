@@ -1,6 +1,6 @@
-// The tabs, each at its own path, and what they share: the status line, the metrics, the panels, the model picker, the
+// The tabs, each at its own #fragment, and what they share: the status line, the metrics, the panels, the model picker, the
 // output's turns and the chips under the card.
-import { build } from "/js/load.mjs";
+import { build } from "../js/load.mjs";
 
 const NAMES = ["llm", "asr", "tts", "yomi"];
 const TABS = {
@@ -24,10 +24,15 @@ export const buildName = build === "relaxed" ? "relaxed SIMD" : "SIMD";
 export const mb = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 export const ms = (value) => `${value.toFixed(value < 10 ? 1 : 0)} ms`;
 
+// The list beside web/, as tools/serve.mjs serves it or a copy of the page has it. Its addresses are taken from where it
+// lies, since a worker would take an address relative to its own script.
+const LIST = new URL("../models.json", import.meta.url);
+const whole = (url) => new URL(url, LIST).href;
 let catalog = null;
-/** The files tools/serve.mjs lists for `family`; none where the page is served without that list. */
+/** The files the list names for `family`; none where the page is served without that list. */
 export async function models(family) {
-  catalog ??= fetch("/models.json").then((r) => (r.ok ? r.json() : []), () => []);
+  catalog ??= fetch(LIST).then((r) => (r.ok ? r.json() : []), () => [])
+    .then((list) => list.map((m) => ({ ...m, url: whole(m.url), with: Object.fromEntries(Object.entries(m.with ?? {}).map(([name, url]) => [name, whole(url)])) })));
   return (await catalog).filter((m) => m.family === family);
 }
 
@@ -161,13 +166,13 @@ function panels(section) {
 }
 
 const mounted = new Set();
-/** Shows the tab at /<name>; a path that names no tab shows the last one used, or the first. */
+/** Shows the tab at #<name>; a fragment that names no tab shows the last one used, or the first. */
 async function show(name, mode = "push") {
   if (!NAMES.includes(name)) [name, mode] = [NAMES.includes(remember("tab")) ? remember("tab") : NAMES[0], "replace"];
   for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.tab === name);
   for (const s of document.querySelectorAll("section.tab")) s.hidden = s.id !== name;
   remember("tab", name);
-  if (location.pathname !== `/${name}`) history[mode === "push" ? "pushState" : "replaceState"](null, "", `/${name}`);
+  if (location.hash !== `#${name}`) history[mode === "push" ? "pushState" : "replaceState"](null, "", `#${name}`);
   if (mounted.has(name) || !TABS[name]) return;
   mounted.add(name);
   const section = document.getElementById(name);
@@ -175,9 +180,9 @@ async function show(name, mode = "push") {
   (await TABS[name]()).mount(section);
 }
 
-addEventListener("popstate", () => show(location.pathname.slice(1), "replace"));
+addEventListener("popstate", () => show(location.hash.slice(1), "replace"));
 document.querySelector(".tabs").addEventListener("click", (e) => {
   const tab = e.target.closest("button")?.dataset.tab;
   if (tab) show(tab);
 });
-show(location.pathname.slice(1), "replace");
+show(location.hash.slice(1), "replace");

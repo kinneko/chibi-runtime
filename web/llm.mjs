@@ -1,6 +1,6 @@
 // The LLM tab: a conversation in the chat format the model file gives, with the character described before the first
 // utterance, as chibi-llm was trained.
-import { prompt as render } from "/js/llm.mjs";
+import { prompt as render } from "../js/llm.mjs";
 import { buildName, chips, clearTurns, details, mb, metrics, ms, picker, say, turn, worker } from "./page.mjs";
 
 const CARD = "名前はミオ、年齢は十九歳、一人称はわたし、口調はやわらかいくだけた口調（〜だね、〜かな、〜よ）、性格は明るく落ち着いていて、やさしい、好きなものは温かいお茶、部屋で育てている小さな観葉植物、苦手なものは朝早く起きること。";
