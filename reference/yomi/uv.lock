@@ -25,7 +25,7 @@ requires-dist = [
 [[package]]
 name = "chibi-yomi"
 version = "0.1.0"
-source = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi?rev=66e9dac289e429fd8de6208472b29e49d4550c76#66e9dac289e429fd8de6208472b29e49d4550c76" }
+source = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi?rev=fe8d2e090d8d24a78042108ea8254c32ed46e980#fe8d2e090d8d24a78042108ea8254c32ed46e980" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -627,7 +627,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "chibi-reference", editable = "../common" },
-    { name = "chibi-yomi", git = "ssh://git@github.com/simulacra-inc/chibi-yomi?rev=66e9dac289e429fd8de6208472b29e49d4550c76" },
+    { name = "chibi-yomi", git = "ssh://git@github.com/simulacra-inc/chibi-yomi?rev=fe8d2e090d8d24a78042108ea8254c32ed46e980" },
 ]
 
 [[package]]

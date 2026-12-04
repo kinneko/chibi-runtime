@@ -66,8 +66,8 @@ export default {
         {
           "type": "words",
           "file": "words.tsv",
-          "size": 191369,
-          "sha256": "4c71086600cbbaa083ee185341dae2592ecdc84007ddf5ff79f7d7aed6d44073"
+          "size": 193680,
+          "sha256": "b98942365d32aaff213b925ddba20e11996165830a29f87cc7cb5786a646aa2a"
         }
       ]
     },
