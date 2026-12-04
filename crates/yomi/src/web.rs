@@ -41,13 +41,15 @@ impl Reader {
         Ok(Reader { model, words: Words::default() })
     }
 
-    /// Replaces the English words with those of a dictionary file (the line chibi-yomi-words 1, then a word, a tab and
-    /// its kana a line) and returns how many there are. A file that is not one throws and leaves the words as they were.
+    /// Replaces the English words with those of a dictionary file (the line chibi-yomi-words 2, then a word or phrase, a
+    /// tab and its kana a line) and returns how many there are. A file that is not one throws and leaves the words as
+    /// they were.
     pub fn set_dictionary(&mut self, tsv: &str) -> Result<usize, JsError> {
         self.words.load(tsv).map_err(|e| JsError::new(&e))
     }
 
-    /// Adds a word of four or more Latin letters, or replaces its reading; the reading is katakana and ー.
+    /// Adds a word of four or more Latin letters, or a phrase of words joined by single spaces, or replaces its
+    /// reading; the reading is katakana and ー.
     pub fn add_word(&mut self, word: &str, reading: &str) -> Result<(), JsError> {
         self.words.add(word, reading).map_err(|e| JsError::new(&e))
     }

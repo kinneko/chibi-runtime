@@ -30,7 +30,7 @@ chibi-yomi, and chibi-llm replying to 60 prompts. The SIMD column is for browser
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 286 KB |
 | chibi-tts with chibi-yomi | int4 | 57.1× real time | 40.9× real time | 10.3 MB | 3.1 MB | 160 KB |
-| chibi-yomi | int4 | 10.1 ms per sentence | 14.2 ms | 10.7 MB | 6.8 MB | 205 KB |
+| chibi-yomi | int4 | 10.1 ms per sentence | 14.2 ms | 10.7 MB | 6.8 MB | 210 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 195 KB |
 
 Times faster than real time is the length of the audio divided by the time it took. chibi-asr's includes the half second

@@ -55,6 +55,10 @@ EDGES = [
     "Thanks for the update.",
     "ITとAIのkeywordを調べる。",
     "mailを確認してください。",
+    # phrases of the dictionary before their words, and units right after a number in their own case
+    "Thank youと言われて、THANK  YOU FOR COMINGの札を見た。",
+    "Thank, youと区切る。",
+    "12kVの電源で30 mph、3minごとに5kV2と12KVを測る。",
     "eight",
     "www",
     "a",
@@ -103,7 +107,7 @@ def main(argv=None):
     p.add_argument("checkpoint")
     p.add_argument("out")
     p.add_argument("sentences", nargs="*", help="files of sentences, one a line")
-    p.add_argument("--words", help="an English word dictionary (chibi-yomi-words 1)")
+    p.add_argument("--words", help="an English word dictionary (chibi-yomi-words 2)")
     a = p.parse_args(argv)
     name, sha = checkpoint.pinned(a.checkpoint, CHECKPOINTS)
     reader = infer.load(a.checkpoint)
