@@ -10,5 +10,5 @@ package = false
 
 [tool.uv.sources]
 # The model repository at the commit whose package is the reference; raising it is a commit of its own.
-chibi-yomi = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi", rev = "fe8d2e090d8d24a78042108ea8254c32ed46e980" }
+chibi-yomi = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi", rev = "339d72e56eb32a6aafcf0d055e4b6f154f87c360" }
 chibi-reference = { path = "../common", editable = true }

@@ -55,19 +55,19 @@ export default {
           "type": "int8",
           "file": "chibi-runtime/chibi-yomi-int8.gguf",
           "size": 11232544,
-          "sha256": "d54a6c87035ec52ba5e4e6bfe91625c4123ceb707bb610172127f29c2c839cb4"
+          "sha256": "340682bf27f951d72f36e963c93589c1267a05eaee698f82f9c539dc345feebc"
         },
         {
           "type": "int4",
           "file": "chibi-runtime/chibi-yomi-int4.gguf",
           "size": 6764960,
-          "sha256": "4b11c6b35debc8d53935feb9b7efe1bbc192a630506c0afb458da899683573a9"
+          "sha256": "a3257c28c7c8666c9918bcd59e9865098d94382af58bb515198816bade85a873"
         },
         {
           "type": "words",
           "file": "words.tsv",
-          "size": 193680,
-          "sha256": "b98942365d32aaff213b925ddba20e11996165830a29f87cc7cb5786a646aa2a"
+          "size": 193974,
+          "sha256": "81fe65501b38d1428b8b23b721163d4cd80a2add9789f30fa1b66f799c0e5c3e"
         }
       ]
     },
