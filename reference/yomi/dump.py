@@ -55,6 +55,7 @@ EDGES = [
     "Thanks for the update.",
     "ITとAIのkeywordを調べる。",
     "mailを確認してください。",
+    "Zürichのrichな銀行で、HergéとJürgenの本を読んだ。",
     # phrases of the dictionary before their words, and units right after a number in their own case
     "Thank youと言われて、THANK  YOU FOR COMINGの札を見た。",
     "Thank, youと区切る。",

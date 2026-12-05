@@ -1,8 +1,9 @@
 //! Units and English words read as kana in place of the Latin letters, before the model reads a sentence. The rules are
 //! those of chibi-yomi's text.py: a unit is read only right after a number, in its exact case; a word is four or more
 //! ASCII letters, since shorter ones can change their reading with their case (IT and it); a phrase is two or more
-//! words of any length joined by single spaces, read as a whole before its words; and a reading is katakana and ー that
-//! layer 1 reads on its own, so it does not start with ー.
+//! words of any length joined by single spaces, read as a whole before its words; a reading is katakana and ー that
+//! layer 1 reads on its own, so it does not start with ー; and a run of ASCII letters beside another Latin letter or a
+//! combining mark is a piece of a longer word (the rich of Zürich), which is left to the model.
 use std::collections::HashMap;
 
 /// The first line of a dictionary file.
@@ -33,6 +34,11 @@ pub struct Words {
     readings: HashMap<String, String>,
     /// The most words a key has.
     longest: usize,
+}
+
+/// Whether `c` is a Latin letter other than an ASCII one (chibi-yomi's text.OTHER_LATIN) or a combining mark.
+fn is_other_latin(c: char) -> bool {
+    matches!(c, 'À'..='Ö' | 'Ø'..='ö' | 'ø'..='ɏ' | 'Ḁ'..='ỿ' | '\u{300}'..='\u{36f}')
 }
 
 fn is_phrase(word: &str) -> bool {
@@ -121,20 +127,20 @@ impl Words {
     }
 
     /// `text` with each run of ASCII letters that is a unit after a number read as one, and each that the dictionary
-    /// has replaced by its kana, in any case: a phrase before a word, the longest first. Only whole runs are replaced.
+    /// has replaced by its kana, in any case: a phrase before a word, the longest first. Only whole runs are replaced,
+    /// and a run of Latin letters with any that are not ASCII (Zürich) is left to the model.
     pub fn substitute(&self, text: &str) -> String {
-        let bytes = text.as_bytes();
         let mut runs = Vec::new();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i].is_ascii_alphabetic() {
-                let start = i;
-                while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-                    i += 1;
+        // Where the current run of Latin letters began, and whether its letters are all ASCII.
+        let mut run: Option<(usize, bool)> = None;
+        for (at, c) in text.char_indices().chain([(text.len(), ' ')]) {
+            if c.is_ascii_alphabetic() || is_other_latin(c) {
+                let (start, ascii) = run.unwrap_or((at, true));
+                run = Some((start, ascii && c.is_ascii()));
+            } else if let Some((start, ascii)) = run.take() {
+                if ascii {
+                    runs.push((start, at));
                 }
-                runs.push((start, i));
-            } else {
-                i += 1;
             }
         }
         let mut out = String::with_capacity(text.len());
@@ -191,6 +197,14 @@ mod tests {
         assert_eq!(words.substitute("keyword、word2、WORD"), "keyword、ワード2、ワード");
         assert!(words.add("it", "イット").is_err());
         assert_eq!(words.substitute("word"), "ワード");
+    }
+
+    #[test]
+    fn ascii_letters_beside_other_latin_letters_are_left_to_the_model() {
+        let mut words = Words::default();
+        words.load("chibi-yomi-words 2\nrich\tリッチ\npush\tプッシュ\n").unwrap();
+        assert_eq!(words.substitute("Zürichのrich"), "Zürichのリッチ");
+        assert_eq!(words.substitute("pushé push\u{301} push"), "pushé push\u{301} プッシュ");
     }
 
     #[test]
