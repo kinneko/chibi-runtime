@@ -14,8 +14,27 @@ const PITCH = ["", "L", "H", "F"];
 // The model sometimes peaks above 1.0, which would clip in a 16-bit file; the whole clip is then scaled down.
 const PEAK = 0.99;
 
+export { layer1 } from "./layer1.mjs";
+
+// A reader's layer 1 that is not of the layout would be spoken all the same, as other sounds than the text's.
+function checked(layer) {
+  const { symbols, pitch } = layer;
+  if (!Array.isArray(symbols) || !Array.isArray(pitch) || symbols.length !== pitch.length) {
+    throw new Error(`the reader's layer 1 needs as many pitch values as symbols; it has ${symbols?.length} symbols and ${pitch?.length} pitch values`);
+  }
+  if (symbols[0] !== "<bos>" || symbols[symbols.length - 1] !== "<eos>") {
+    throw new Error("the reader's layer 1 starts with <bos> and ends with <eos>");
+  }
+  const wrong = pitch.find((value) => !Number.isInteger(value) || value < 0 || value >= PITCH.length);
+  if (wrong !== undefined) throw new Error(`the reader's layer 1 has the pitch value ${wrong}; a pitch value is 0, 1, 2 or 3`);
+  return layer;
+}
+
 export class Speaker {
-  /** `synthesizer` is chibi-tts's Synthesizer and `reader` chibi-yomi's Reader, with its dictionary set. */
+  /**
+   * `synthesizer` is chibi-tts's Synthesizer. `reader` reads a sentence: chibi-yomi's Reader with its dictionary set,
+   * or any object whose read_layer1(sentence) gives layer 1 of layout ja-l1-1, {symbols, pitch}, or its JSON.
+   */
   constructor(synthesizer, reader) {
     this.synthesizer = synthesizer;
     this.reader = reader;
@@ -28,8 +47,10 @@ export class Speaker {
 
   /** A sentence's utterances, {ids, stress, text}: one, or more where it has more phonemes than the model takes. */
   utterances(sentence) {
-    const layer = JSON.parse(this.reader.read_layer1(sentence.normalize("NFKC").trim()));
-    const result = layer.symbols.length ? this.frontend.fromLayer1(layer.symbols, layer.pitch, this.pitchValues) : null;
+    const read = this.reader.read_layer1(sentence.normalize("NFKC").trim());
+    const layer = typeof read === "string" ? JSON.parse(read) : read;
+    // chibi-yomi gives no symbols for a sentence it cannot read.
+    const result = layer.symbols.length ? this.frontend.fromLayer1(checked(layer).symbols, layer.pitch, this.pitchValues) : null;
     if (!result) return [];
     if (result.ids.length <= this.maxTokens - 12) {
       return [{ ids: result.ids, stress: result.stress, text: result.symbols.map((s, i) => s + PITCH[result.stress[i]]).join(" ") }];
@@ -76,8 +97,9 @@ export function limitPeak(audio) {
 
 /**
  * A Speaker of `model`: "chibi-tts" or "chibi-tts:int8", a repository on the Hub laid out as chibi-tts's, or the file's
- * bytes. `reader` is a chibi-yomi Reader to read the text with; by default chibi-yomi int4 with its dictionary, from
- * `base` or `hub` as the voice model is. The other options say where the voice model comes from.
+ * bytes. `reader` reads the text, as Speaker's does; by default chibi-yomi int4 with its dictionary, from `base` or
+ * `hub` as the voice model is, and with a `reader` given chibi-yomi is not fetched. The other options say where the
+ * voice model comes from.
  */
 export async function load(model = "chibi-tts", { reader, ...options } = {}) {
   const { base, hub, cache } = options;

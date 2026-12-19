@@ -3,7 +3,7 @@
 <p align="center">The chibi speech and language models in the browser, as small WebAssembly modules written in Rust.</p>
 
 <p align="center">
-  <a href="#benchmarks">Benchmarks</a> · <a href="#install">Install</a> · <a href="#quick-start">Quick start</a> · <a href="#your-own-model">Your own model</a> · <a href="#development">Development</a>
+  <a href="#benchmarks">Benchmarks</a> · <a href="#install">Install</a> · <a href="#quick-start">Quick start</a> · <a href="#your-own-model">Your own model</a> · <a href="#another-reader">Another reader</a> · <a href="#development">Development</a>
 </p>
 
 <p align="center">
@@ -120,6 +120,31 @@ one, the Reader uses chibi-yomi's dictionary. To try a file before uploading it,
 Writing `base_model: simulacra-inc/chibi-tts` and the tag
 `chibi-runtime` in the repository's card lets others find it.
 
+## Another reader
+
+chibi-tts speaks what a reader gives it for each sentence, and the reader need not be chibi-yomi: `load` takes any object
+with `read_layer1(sentence)` as `reader`, and then does not fetch chibi-yomi. `layer1` makes what `read_layer1` returns
+from a reading written in kana, with `'` after the mora where the pitch falls in its accent phrase, `/` between accent
+phrases and `_` at a pause:
+
+```js
+import { load, layer1 } from "chibi-runtime/tts";
+
+const reader = {
+  read_layer1(sentence) {
+    const reading = g2p(sentence);               // yours: 箸を持って、橋を渡る。 -> ハ'シヲ/モ'ッテ_ハシ'ヲ/ワタル
+    return layer1(reading, { sentence });        // the sentence gives the final mark: 。 ？ or ！
+  },
+};
+const speaker = await load("chibi-tts", { reader });
+```
+
+A phrase without `'` is flat, and `'` at a phrase's end is a fall after its last mora. Hiragana reads as katakana. Write a
+long vowel with ー (トーキョー); トウキョウ is spoken as it is written. chibi-tts takes its accents from the reader, so a
+reading without them sounds flat. `read_layer1` is called for one sentence at a time, in NFKC (？ as ?), and returns at
+once, not a promise. What it returns is `{ symbols, pitch }`, the phones between `<bos>` and `<eos>` with the pitch of
+each one's mora, which `Layer1` in `js/tts.d.ts` describes for a reader that makes it itself.
+
 ## Development
 
 ```sh
@@ -127,7 +152,7 @@ git clone https://github.com/simulacra-inc/chibi-runtime.git
 cd chibi-runtime
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
-node --test                # model downloads and cache checks
+node --test                # model downloads, cache checks and readings
 node tools/build.mjs        # dist/<model>/web/<simd|relaxed>/
 node tools/serve.mjs        # http://127.0.0.1:8800/, a page that tries the models
 ```

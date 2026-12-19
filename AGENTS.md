@@ -19,7 +19,9 @@ of GGUF, wasm or the browser belongs in a model repository.
   the dumps.
 - `js/` is the npm package chibi-runtime (with `dist/`, as `package.json` lists): `catalog.mjs` names each model's files
   on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `tts.mjs`, `yomi.mjs`
-  and `llm.mjs` each load one model. `web/` is the page that tries them, `tools/` builds, serves, measures and writes
+  and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs` for a reader of chibi-tts
+  that is not chibi-yomi; `tools/check/layer1.mjs` compares the two on a model file and records the runtime's answers in
+  `test/layer1.json`, and a change to either file changes the other in the same commit. `web/` is the page that tries them, `tools/` builds, serves, measures and writes
   the catalog, and `assets/` holds the README's images; its badges are drawn outside the repository, as the figures are.
 - `target/`, `dist/` and `reference/*/out/` are generated. Model files and audio stay out of Git.
 
