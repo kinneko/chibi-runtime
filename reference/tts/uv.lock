@@ -123,7 +123,7 @@ requires-dist = [
 [[package]]
 name = "chibi-tts"
 version = "0.1.0"
-source = { git = "ssh://git@github.com/simulacra-inc/chibi-tts?rev=47ea0989af8c150f4d9bbac10f695aba43556ead#47ea0989af8c150f4d9bbac10f695aba43556ead" }
+source = { git = "https://github.com/simulacra-inc/chibi-tts?rev=47ea0989af8c150f4d9bbac10f695aba43556ead#47ea0989af8c150f4d9bbac10f695aba43556ead" }
 dependencies = [
     { name = "chibi-yomi" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -136,7 +136,7 @@ dependencies = [
 [[package]]
 name = "chibi-yomi"
 version = "0.1.0"
-source = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi.git#d288b12e09e1121acf4976894041ff1a7b8344a5" }
+source = { git = "https://github.com/simulacra-inc/chibi-yomi.git#d288b12e09e1121acf4976894041ff1a7b8344a5" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -747,7 +747,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "chibi-reference", editable = "../common" },
-    { name = "chibi-tts", git = "ssh://git@github.com/simulacra-inc/chibi-tts?rev=47ea0989af8c150f4d9bbac10f695aba43556ead" },
+    { name = "chibi-tts", git = "https://github.com/simulacra-inc/chibi-tts?rev=47ea0989af8c150f4d9bbac10f695aba43556ead" },
 ]
 
 [[package]]

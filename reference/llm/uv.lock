@@ -165,7 +165,7 @@ wheels = [
 [[package]]
 name = "chibi-llm"
 version = "0.1.0"
-source = { git = "ssh://git@github.com/simulacra-inc/chibi-llm?rev=4ea256c8e722518649d198be99537d104e607a01#4ea256c8e722518649d198be99537d104e607a01" }
+source = { git = "https://github.com/simulacra-inc/chibi-llm?rev=4ea256c8e722518649d198be99537d104e607a01#4ea256c8e722518649d198be99537d104e607a01" }
 dependencies = [
     { name = "safetensors" },
     { name = "tokenizers" },
@@ -925,7 +925,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "chibi-llm", git = "ssh://git@github.com/simulacra-inc/chibi-llm?rev=4ea256c8e722518649d198be99537d104e607a01" },
+    { name = "chibi-llm", git = "https://github.com/simulacra-inc/chibi-llm?rev=4ea256c8e722518649d198be99537d104e607a01" },
     { name = "chibi-reference", editable = "../common" },
 ]
 
