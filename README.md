@@ -14,7 +14,7 @@
   <img alt="Rust 2024 edition" src="assets/badges/rust.svg">
 </p>
 
-chibi-runtime is in development, and the model files are not published yet.
+Each npm release pins the Hugging Face revision, size and SHA-256 of every model and dictionary in its catalog.
 
 ## Benchmarks
 
@@ -56,7 +56,8 @@ runs it.
 ## Quick start
 
 Each model has its own entry, so that a bundler takes only the modules a page uses. `load` fetches the model file from
-Hugging Face by name, checks its SHA-256 and keeps it in the browser's cache, so a second visit downloads nothing:
+Hugging Face by name and keeps it in the browser's cache. It checks the size and SHA-256 on every load. If a cached
+file fails either check, the loader discards it and tries the download once more.
 
 ```js
 import { load as loadAsr } from "chibi-runtime/asr";
@@ -111,10 +112,12 @@ const speaker = await loadTts("you/your-chibi-tts");          // main; { revisio
 ```
 
 The converter takes any checkpoint whose config.json the pinned reference package reads, and refuses the others; for
-chibi-llm, convert what `chibi-llm vocab` writes. `load` checks the file against the size and SHA-256 the Hub's API
-gives and keeps it in the cache as it does the catalog's. A chibi-yomi repository may hold its own `words.tsv`; without
+chibi-llm, convert what `chibi-llm vocab` writes. For a repository ID, `load` gets the size and hash from the Hub
+(SHA-256 for LFS files, Git blob ID otherwise). Use a trusted Hub and repository and set `revision` to a full commit
+ID to keep the model fixed. A chibi-yomi repository may hold its own `words.tsv`; without
 one, the Reader uses chibi-yomi's dictionary. To try a file before uploading it, pass its bytes, as in
-`loadTts(new Uint8Array(await file.arrayBuffer()))`. Writing `base_model: simulacra-inc/chibi-tts` and the tag
+`loadTts(new Uint8Array(await file.arrayBuffer()))`. Verify any bytes you pass directly before calling `load`.
+Writing `base_model: simulacra-inc/chibi-tts` and the tag
 `chibi-runtime` in the repository's card lets others find it.
 
 ## Development
@@ -124,6 +127,7 @@ git clone https://github.com/simulacra-inc/chibi-runtime.git
 cd chibi-runtime
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
+node --test                # model downloads and cache checks
 node tools/build.mjs        # dist/<model>/web/<simd|relaxed>/
 node tools/serve.mjs        # http://127.0.0.1:8800/, a page that tries the models
 ```

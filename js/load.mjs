@@ -35,9 +35,12 @@ async function readFile(url) {
 }
 
 /** The bytes at `url`, telling `progress` the fraction received where the length is known. */
-export async function fetchBytes(url, progress) {
+export async function fetchBytes(url, progress, limit = Infinity) {
   if (String(url).startsWith("file:")) return readFile(new URL(url));
-  const response = await fetch(url);
+  return responseBytes(await fetch(url), url, progress, limit);
+}
+
+export async function responseBytes(response, url, progress, limit) {
   if (!response.ok || !response.body) throw new Error(`${url}: ${response.status} ${response.statusText}`);
   const total = Number(response.headers.get("Content-Length")) || 0;
   const reader = response.body.getReader();
@@ -46,8 +49,12 @@ export async function fetchBytes(url, progress) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     received += value.length;
+    if (received > limit) {
+      await reader.cancel();
+      throw new Error(`${url} exceeds the expected ${limit} bytes`);
+    }
+    chunks.push(value);
     if (total && progress) progress(received / total);
   }
   const bytes = new Uint8Array(received);

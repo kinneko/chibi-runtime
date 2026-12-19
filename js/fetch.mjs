@@ -8,7 +8,7 @@
 //
 // Fetched files are kept in the browser's Cache Storage by their hash, so a second visit downloads nothing.
 import catalog from "./catalog.mjs";
-import { fetchBytes } from "./load.mjs";
+import { fetchBytes, responseBytes } from "./load.mjs";
 
 export { catalog };
 
@@ -54,6 +54,13 @@ function blobId(bytes) {
   return digest("SHA-1", all);
 }
 
+async function verify(bytes, want, where, file) {
+  if (bytes.length !== want.size) throw new Error(`${where} has ${bytes.length} bytes, not the ${want.size} of ${file}`);
+  const [kind, wanted, got] = want.sha256 ? ["SHA-256", want.sha256, await digest("SHA-256", bytes)]
+                                          : ["git blob id", want.blob, await blobId(bytes)];
+  if (got !== wanted) throw new Error(`${where} has ${kind} ${got}, not the ${wanted} of ${file}`);
+}
+
 /**
  * The bytes at `where`, checked against `want`, {size, sha256} or {size, blob} (git's id), and kept in Cache Storage by
  * that hash. `cache: false` neither reads nor keeps it there; Cache Storage exists only in a browser's secure context.
@@ -63,12 +70,17 @@ async function checked(where, want, file, { progress, cache = true }) {
   // Cache Storage keys are http(s) requests; this one is never fetched, and names the content.
   const key = `https://chibi-runtime.invalid/${want.sha256 ?? `git-${want.blob}`}/${file.split("/").pop()}`;
   const kept = await store?.match(key);
-  if (kept) return new Uint8Array(await kept.arrayBuffer());
-  const bytes = await fetchBytes(where, progress);
-  if (bytes.length !== want.size) throw new Error(`${where} has ${bytes.length} bytes, not the ${want.size} of ${file}`);
-  const [kind, wanted, got] = want.sha256 ? ["SHA-256", want.sha256, await digest("SHA-256", bytes)]
-                                          : ["git blob id", want.blob, await blobId(bytes)];
-  if (got !== wanted) throw new Error(`${where} has ${kind} ${got}, not the ${wanted} of ${file}`);
+  if (kept) {
+    try {
+      const bytes = await responseBytes(kept, key, undefined, want.size);
+      await verify(bytes, want, key, file);
+      return bytes;
+    } catch {
+      await store.delete(key);
+    }
+  }
+  const bytes = await fetchBytes(where, progress, want.size);
+  await verify(bytes, want, where, file);
   await store?.put(key, new Response(bytes));
   return bytes;
 }
