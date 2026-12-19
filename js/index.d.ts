@@ -1,5 +1,6 @@
 export interface CatalogFile { type: string; file: string; size: number; sha256: string }
-export interface CatalogModel { name: string; crate: string; repository: string; type: string; revision: string | null; files: CatalogFile[] }
+/** `crate` names the runtime of a chibi model; mecari-web, whose files are not a model of chibi-runtime's, has none. */
+export interface CatalogModel { name: string; crate?: string; repository: string; type: string; revision: string | null; files: CatalogFile[] }
 export declare const catalog: { models: CatalogModel[] };
 
 /**

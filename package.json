@@ -15,7 +15,8 @@
     "./asr": { "types": "./js/asr.d.ts", "default": "./js/asr.mjs" },
     "./tts": { "types": "./js/tts.d.ts", "default": "./js/tts.mjs" },
     "./yomi": { "types": "./js/yomi.d.ts", "default": "./js/yomi.mjs" },
-    "./llm": { "types": "./js/llm.d.ts", "default": "./js/llm.mjs" }
+    "./llm": { "types": "./js/llm.d.ts", "default": "./js/llm.mjs" },
+    "./mecari": { "types": "./js/mecari.d.ts", "default": "./js/mecari.mjs" }
   },
   "files": [
     "js/",
