@@ -62,12 +62,12 @@ function stage(dir, pairs) {
     for (const file of e.files) {
       let bytes;
       if (file.type === "words") {
-        const path = execFileSync("uv", ["run", "--project", join(ROOT, "reference", model.crate), "python", "-c",
+        const path = execFileSync("uv", ["run", "--locked", "--project", join(ROOT, "reference", model.crate), "python", "-c",
                                          "import chibi_yomi; print(chibi_yomi.WORDS)"], { encoding: "utf8" }).trim();
         bytes = readFileSync(path);
       } else {
         const out = join(folder, file.file.split("/").pop());
-        execFileSync("uv", ["run", "python", "convert.py", resolve(checkpoint), out, "--weights", WEIGHTS[file.type], "--pinned"],
+        execFileSync("uv", ["run", "--locked", "python", "convert.py", resolve(checkpoint), out, "--weights", WEIGHTS[file.type], "--pinned"],
                      { cwd: join(ROOT, "reference", model.crate), stdio: "inherit" });
         bytes = readFileSync(out);
       }

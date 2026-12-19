@@ -29,7 +29,7 @@ const installed = execFileSync("wasm-bindgen", ["--version"], { encoding: "utf8"
 if (installed !== pinned) throw new Error(`wasm-bindgen ${installed} is installed, and Cargo.toml pins ${pinned}`);
 
 for (const [build, features] of Object.entries(BUILDS)) {
-  execFileSync("cargo", ["build", "--release", "--lib", "--target", "wasm32-unknown-unknown", "--target-dir", join(ROOT, "target", build),
+  execFileSync("cargo", ["build", "--locked", "--release", "--lib", "--target", "wasm32-unknown-unknown", "--target-dir", join(ROOT, "target", build),
     ...chosen.flatMap((dir) => ["-p", packageOf(dir)])], { cwd: ROOT, stdio: "inherit", env: { ...process.env, RUSTFLAGS: `-C target-feature=${features} ${REMAP}` } });
   for (const dir of chosen) {
     const lib = packageOf(dir).replaceAll("-", "_");
