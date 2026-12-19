@@ -7,7 +7,7 @@ export default {
       "crate": "asr",
       "repository": "simulacra-inc/chibi-asr",
       "type": "int8",
-      "revision": null,
+      "revision": "bee9f64dd4298ae1edae0ddcab22ff058512387f",
       "files": [
         {
           "type": "int8",
@@ -28,7 +28,7 @@ export default {
       "crate": "tts",
       "repository": "simulacra-inc/chibi-tts",
       "type": "int4",
-      "revision": null,
+      "revision": "dbf18c4be44f3f77beb3187d861aacb60336462f",
       "files": [
         {
           "type": "int8",
@@ -49,7 +49,7 @@ export default {
       "crate": "yomi",
       "repository": "simulacra-inc/chibi-yomi",
       "type": "int4",
-      "revision": null,
+      "revision": "d76d99c3c193db5bdd3086cb1723e80fb70749fd",
       "files": [
         {
           "type": "int8",
@@ -76,7 +76,7 @@ export default {
       "crate": "llm",
       "repository": "simulacra-inc/chibi-llm",
       "type": "int8",
-      "revision": null,
+      "revision": "24b42ce1025c08974bf3689560afd748e1009015",
       "files": [
         {
           "type": "int8",
