@@ -28,7 +28,7 @@ export default {
       "crate": "tts",
       "repository": "simulacra-inc/chibi-tts",
       "type": "int4",
-      "revision": "dbf18c4be44f3f77beb3187d861aacb60336462f",
+      "revision": "f1d97065f3bd87586e2af41aef24e9acc8569c95",
       "files": [
         {
           "type": "int8",
