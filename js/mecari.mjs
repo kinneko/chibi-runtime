@@ -13,6 +13,9 @@ import { layer1 } from "./layer1.mjs";
 const MODEL = "mecari_prons_pitch";
 const FILES = ["script", "wasm", "model"];
 
+// Whether layer1 reads a ー after the kana of a phrase: as the last vowel before it, or as ん once more after ん.
+const lengthens = (kana) => /[^んンっッー']/.test(kana) || /[んン][ー']*$/.test(kana);
+
 /**
  * The reading of what Mecari gave for a sentence, as layer1 takes it: きょ'ーわ/い'ー/て'んきですね. `tokens` is
  * analyze's: each with `parts`, {moras, falls, starts, pause, silent}.
@@ -29,17 +32,30 @@ export function reading(tokens) {
       }
       continue;
     }
+    // Mecari gives a lone ー as a pause but ーー as it is written; a ー with no vowel or ん before it in its phrase is
+    // left out, since layer1 has nothing to lengthen and would refuse the whole sentence.
+    const before = part.starts || !open ? "" : phrases[phrases.length - 1].kana;
+    const moras = [];
+    let falls = part.falls;
+    part.moras.forEach((mora, j) => {
+      if (mora !== "ー" || lengthens(before + moras.join(""))) moras.push(mora);
+      else if (j < part.falls) falls -= 1;
+    });
+    if (!moras.length) {
+      if (part.starts) open = false;
+      continue;
+    }
     if (part.starts || !open) {
       phrases.push({ kana: "", fallen: false, pause: false });
       open = true;
     }
     const phrase = phrases[phrases.length - 1];
     // A phrase has one fall; Mecari gives each part of it its own, and after the first the pitch is already low.
-    if (part.falls > 0 && !phrase.fallen) {
-      phrase.kana += `${part.moras.slice(0, part.falls).join("")}'${part.moras.slice(part.falls).join("")}`;
+    if (falls > 0 && !phrase.fallen) {
+      phrase.kana += `${moras.slice(0, falls).join("")}'${moras.slice(falls).join("")}`;
       phrase.fallen = true;
     } else {
-      phrase.kana += part.moras.join("");
+      phrase.kana += moras.join("");
     }
   }
   return phrases.map((phrase, i) => phrase.kana + (i + 1 === phrases.length ? "" : phrase.pause ? "_" : "/")).join("");

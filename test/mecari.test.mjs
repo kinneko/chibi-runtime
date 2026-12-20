@@ -39,6 +39,13 @@ test("what follows a pause is a new phrase, whether or not Mecari says it starts
   assert.equal(reading(tokens("は|い 1 S", "P", "そ|ー 1", "で|す")), "は'い_そ'ーです");
 });
 
+test("a ー with no vowel before it in its phrase is left out, and the fall moves with the moras", () => {
+  assert.equal(reading(tokens("は|い 1 S", "P", "ー|ー 0 S", "P", "い|ー|え 0 S")), "は'い_いーえ");
+  assert.equal(reading(tokens("ー|あ|め 2 S", "ー", "が")), "あ'めーが");
+  assert.equal(reading(tokens("ん|ー 0 S")), "んー");
+  assert.equal(reading(tokens("ー|ー 0 S")), "");
+});
+
 test("a sentence of marks alone has no reading", () => {
   assert.equal(reading(tokens("X", "P")), "");
 });
