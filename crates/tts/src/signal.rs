@@ -4,108 +4,78 @@ use std::f64::consts::PI;
 
 use chibi_core::fastmath::exp;
 
-use crate::fastmath::sin_cos;
+use crate::fastmath::{ln, sin_cos};
+use crate::fft::Fft;
 
 const PHASE_STEPS: i64 = 1 << 24;
-
-pub struct Fft {
-    size: usize,
-    /// The twiddles of each stage (span 2, 4, ..., size), contiguous so the butterflies become SIMD.
-    stages: Vec<(Vec<f32>, Vec<f32>)>,
-    reversed: Vec<u32>,
-    window: Vec<f32>,
-}
-
-impl Fft {
-    pub fn new(size: usize) -> Self {
-        let bits = size.trailing_zeros();
-        let stages = (1..=bits).map(|stage| {
-            let span = 1usize << stage;
-            let angle = |k: usize| -2.0 * PI * k as f64 / span as f64;
-            ((0..span / 2).map(|k| angle(k).cos() as f32).collect(), (0..span / 2).map(|k| angle(k).sin() as f32).collect())
-        }).collect();
-        Fft {
-            size,
-            stages,
-            reversed: (0..size as u32).map(|i| i.reverse_bits() >> (32 - bits)).collect(),
-            // torch.hann_window (periodic)
-            window: (0..size).map(|n| (0.5 - 0.5 * (2.0 * PI * n as f64 / size as f64).cos()) as f32).collect(),
-        }
-    }
-
-    /// In-place forward transform.
-    pub fn run(&self, re: &mut [f32], im: &mut [f32]) {
-        let n = self.size;
-        for i in 0..n {
-            let j = self.reversed[i] as usize;
-            if i < j {
-                re.swap(i, j);
-                im.swap(i, j);
-            }
-        }
-        for (cos, sin) in &self.stages {
-            let half = cos.len();
-            for (re, im) in re[..n].chunks_exact_mut(2 * half).zip(im[..n].chunks_exact_mut(2 * half)) {
-                let (re_a, re_b) = re.split_at_mut(half);
-                let (im_a, im_b) = im.split_at_mut(half);
-                for k in 0..half {
-                    let (c, s) = (cos[k], sin[k]);
-                    let x = re_b[k] * c - im_b[k] * s;
-                    let y = re_b[k] * s + im_b[k] * c;
-                    re_b[k] = re_a[k] - x;
-                    im_b[k] = im_a[k] - y;
-                    re_a[k] += x;
-                    im_a[k] += y;
-                }
-            }
-        }
-    }
-}
 
 /// `source` filtered frame by frame: frame f (centred on sample f * hop) is multiplied in the STFT by
 /// exp(FFT(cepstrum)), with `cepstrum(f, buffer)` filling the coefficients and `phase(f, k)` an extra
 /// rotation per bin; then overlap-added with the window and normalized by its squared sum.
-#[allow(clippy::needless_range_loop)]
+///
+/// The frames go in pairs, each signal of one frame in the real part and of the other in the imaginary part of one FFT:
+/// the windowed sources, the cepstra, and the filtered spectra transformed back, which are both real. So a pair takes
+/// three transforms where a frame took three.
 pub fn filter(source: &[f32], fft: &Fft, hop: usize, frames: usize, mut cepstrum: impl FnMut(usize, &mut [f32]),
               phase: Option<&dyn Fn(usize, usize) -> f32>) -> Vec<f32> {
     let size = fft.size;
     let half = size / 2;
     let (mut re, mut im, mut cr, mut ci) = (vec![0f32; size], vec![0f32; size], vec![0f32; size], vec![0f32; size]);
-    let mut sum = vec![0f32; frames * hop + size];
-    let mut weight = vec![0f32; frames * hop + size];
-    for f in 0..frames {
-        let first = (f * hop) as isize - half as isize;
+    let mut sum = vec![0f32; frames.next_multiple_of(2) * hop + size];
+    let sample = |f: usize, n: usize| {
+        let at = (f * hop + n) as isize - half as isize;
+        if at >= 0 && (at as usize) < source.len() { source[at as usize] * fft.window[n] } else { 0.0 }
+    };
+    for f in (0..frames).step_by(2) {
+        let pair = f + 1 < frames;
         for n in 0..size {
-            let at = first + n as isize;
-            re[n] = if at >= 0 && (at as usize) < source.len() { source[at as usize] * fft.window[n] } else { 0.0 };
+            re[n] = sample(f, n);
+            im[n] = if pair { sample(f + 1, n) } else { 0.0 };
         }
-        im.fill(0.0);
         fft.run(&mut re, &mut im);
         cr.fill(0.0);
         ci.fill(0.0);
         cepstrum(f, &mut cr);
+        if pair {
+            cepstrum(f + 1, &mut ci);
+        }
         fft.run(&mut cr, &mut ci);
-        if let Some(p) = phase {
-            for (k, angle) in ci[..=half].iter_mut().enumerate() {
-                *angle += p(f, k);
-            }
-        }
         for k in 0..=half {
-            let gain = exp(cr[k].clamp(-14.0, 6.0));
-            let (s, c) = sin_cos(ci[k]);
-            let (c, s) = (gain * c, gain * s);
-            let (a, b) = (re[k], im[k]);
-            re[k] = a * c - b * s;
-            im[k] = -(a * s + b * c);
-        }
-        for k in 1..half {
-            re[size - k] = re[k];
-            im[size - k] = -im[k];
+            let m = (size - k) % size;
+            // Bin k of the two frames' spectra, from bins k and size - k of the transform of both.
+            let spectra = [((re[k] + re[m]) * 0.5, (im[k] - im[m]) * 0.5), ((im[k] + im[m]) * 0.5, (re[m] - re[k]) * 0.5)];
+            let cepstra = [((cr[k] + cr[m]) * 0.5, (ci[k] - ci[m]) * 0.5), ((ci[k] + ci[m]) * 0.5, (cr[m] - cr[k]) * 0.5)];
+            let mut out = [(0f32, 0f32); 2];
+            for j in 0..2 {
+                let (gain, angle) = cepstra[j];
+                let angle = angle + phase.filter(|_| j == 0 || pair).map_or(0.0, |p| p(f + j, k));
+                let gain = exp(gain.clamp(-14.0, 6.0));
+                let (s, c) = sin_cos(angle);
+                let (c, s) = (gain * c, gain * s);
+                let (a, b) = spectra[j];
+                // Bins 0 and size / 2 count only with their real part, as the transform back keeps only real output.
+                out[j] = if k == 0 || k == half { (a * c - b * s, 0.0) } else { (a * c - b * s, a * s + b * c) };
+            }
+            // The conjugate of out[0] + i out[1], and of its mirror at size - k, so that the forward transform gives the
+            // inverse one's conjugate.
+            let [(p, q), (r, s)] = out;
+            re[k] = p - s;
+            im[k] = -q - r;
+            if m != k {
+                re[m] = p + s;
+                im[m] = q - r;
+            }
         }
         fft.run(&mut re, &mut im);
         let scale = 1.0 / size as f32;
         for n in 0..size {
             sum[f * hop + n] += re[n] * scale * fft.window[n];
+            sum[(f + 1) * hop + n] -= im[n] * scale * fft.window[n];
+        }
+    }
+    let mut weight = vec![0f32; frames * hop + size];
+    for f in 0..frames {
+        for n in 0..size {
             weight[f * hop + n] += fft.window[n] * fft.window[n];
         }
     }
@@ -119,29 +89,35 @@ pub fn pulse_train(f0: &[f32], sample_rate: f32, hop: usize, limit: f32) -> Vec<
     let knots: Vec<f32> = (0..=frames).map(|i| f0[i.min(frames - 1)].max(1.0).ln()).collect();
     let two_pi = (2.0 * PI) as f32;
     let top = limit * sample_rate;
-    let mut out = Vec::with_capacity(frames * hop);
+    let mut out = vec![0f32; frames * hop];
+    let (mut frequency, mut within) = (vec![0f32; hop], vec![0f32; hop]);
     let mut carried: i64 = 0;
     for t in 0..frames {
         let start = carried.rem_euclid(PHASE_STEPS) as f32 / PHASE_STEPS as f32;
+        for (j, f) in frequency.iter_mut().enumerate() {
+            let ramp = j as f32 / hop as f32;
+            *f = exp(knots[t] * (1.0 - ramp) + knots[t + 1] * ramp);
+        }
         // The cycles within the frame are added in f64 and each sum rounded to f32, as PyTorch's cumsum does on the CPU.
         // Added in f32, a steady F0 put each frame's end 20 to 84 of 2^24 steps off PyTorch's, the same way every frame,
         // and the audio of a monotone fell from 56 to 35 dB SNR between its first and last quarter (2026-11-24).
         let mut sum = 0f64;
-        let mut within = 0f32;
-        for j in 0..hop {
-            let ramp = j as f32 / hop as f32;
-            let frequency = exp(knots[t] * (1.0 - ramp) + knots[t + 1] * ramp);
-            sum += f64::from(frequency / sample_rate);
-            within = sum as f32;
-            let cycles = within + start;
+        for (w, f) in within.iter_mut().zip(&frequency) {
+            sum += f64::from(f / sample_rate);
+            *w = sum as f32;
+        }
+        // Apart from the sum, so that this loop becomes SIMD.
+        for ((o, &w), &f) in out[t * hop..(t + 1) * hop].iter_mut().zip(&within).zip(&frequency) {
+            let cycles = w + start;
             let theta = two_pi * (cycles - cycles.floor());
-            let harmonics = (top / frequency).max(1.0);
+            let harmonics = (top / f).max(1.0);
             let whole = harmonics.floor();
             let below = 2.0 * sin_cos(theta / 2.0).0;
             let peak = sin_cos((whole + 0.5) * theta).0 / below - 0.5;
             let core = if below.abs() < 1e-6 { whole } else { peak };
-            out.push((core + (harmonics - whole) * sin_cos((whole + 1.0) * theta).1) * (2.0 / harmonics).sqrt());
+            *o = (core + (harmonics - whole) * sin_cos((whole + 1.0) * theta).1) * (2.0 / harmonics).sqrt();
         }
+        let within = within[hop - 1];
         carried += ((within - within.floor()) * PHASE_STEPS as f32).round_ties_even() as i64;
     }
     out
@@ -158,25 +134,31 @@ pub fn edge_gain(audio: &mut [f32], lead: usize, trail: usize, hop: usize) {
         let position = n as f32;
         let up = if quarter_lead > 0.0 { (position - quarter_lead) / quarter_lead.max(1.0) } else { 1.0 };
         let down = if quarter_trail > 0.0 { (end - quarter_trail - position) / quarter_trail.max(1.0) } else { end - position };
+        // rise(1) is exactly 1 in float32, so the samples away from both edges stay as they are.
+        if up >= 1.0 && down >= 1.0 {
+            continue;
+        }
         *v *= rise(up) * rise(down);
     }
 }
 
-/// Standard normal noise from a small counter-based generator (not PyTorch's).
+/// Standard normal noise from a small counter-based generator (not PyTorch's): value 2k and 2k + 1 from Box and Muller's
+/// transform of uniform values 2k and 2k + 1, in float32.
 pub fn gaussian(count: usize, seed: u32) -> Vec<f32> {
-    let mut state = seed.wrapping_add(0x9E37_79B9);
-    let mut uniform = || {
-        state = state.wrapping_add(0x6D2B_79F5);
+    // Uniform value k, in [0, 1) with 24 bits, so that 1 - u is never 0.
+    let uniform = |k: u32| {
+        let state = seed.wrapping_add(0x9E37_79B9).wrapping_add(0x6D2B_79F5u32.wrapping_mul(k + 1));
         let mut z = (state ^ (state >> 15)).wrapping_mul(state | 1);
         z ^= z.wrapping_add((z ^ (z >> 7)).wrapping_mul(z | 61));
-        (z ^ (z >> 14)) as f64 / 4_294_967_296.0
+        ((z ^ (z >> 14)) >> 8) as f32 * (1.0 / 16_777_216.0)
     };
-    let mut out = Vec::with_capacity(count + 1);
-    while out.len() < count {
-        let radius = (-2.0 * (1.0 - uniform()).ln()).sqrt();
-        let angle = 2.0 * PI * uniform();
-        out.push((radius * angle.cos()) as f32);
-        out.push((radius * angle.sin()) as f32);
+    let two_pi = (2.0 * PI) as f32;
+    let mut out = vec![0f32; count.next_multiple_of(2)];
+    for (k, pair) in out.chunks_exact_mut(2).enumerate() {
+        let radius = (-2.0 * ln(1.0 - uniform(2 * k as u32))).sqrt();
+        let (sin, cos) = sin_cos(two_pi * uniform(2 * k as u32 + 1));
+        pair[0] = radius * cos;
+        pair[1] = radius * sin;
     }
     out.truncate(count);
     out
@@ -204,4 +186,22 @@ pub fn phase_field(white: &[f32], bins: usize, smooth: usize, depth: f32, start:
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noise_has_zero_mean_and_unit_variance() {
+        let noise = gaussian(1_000_001, 7);
+        assert_eq!(noise.len(), 1_000_001);
+        let n = noise.len() as f64;
+        let mean = noise.iter().map(|&v| v as f64).sum::<f64>() / n;
+        let variance = noise.iter().map(|&v| (v as f64 - mean).powi(2)).sum::<f64>() / n;
+        let tails = noise.iter().filter(|v| v.abs() > 3.0).count() as f64 / n;
+        assert!(mean.abs() < 0.005 && (variance - 1.0).abs() < 0.01, "mean {mean}, variance {variance}");
+        // P(|z| > 3) of a standard normal is 0.0027.
+        assert!((tails - 0.0027).abs() < 0.0005, "{tails} beyond 3");
+    }
 }

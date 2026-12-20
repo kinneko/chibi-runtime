@@ -2,6 +2,7 @@
 //! float16, int8 and int4 matrices are expanded sixteen outputs at a time where a product uses them.
 pub mod config;
 mod fastmath;
+mod fft;
 pub mod layout;
 pub mod model;
 mod ops;

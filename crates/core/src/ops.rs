@@ -3,12 +3,68 @@ use crate::fastmath;
 
 pub fn layer_norm(x: &mut [f32], weight: &[f32], bias: &[f32]) {
     let width = weight.len();
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    let x = if width.is_multiple_of(4) {
+        let mut quads = x.chunks_exact_mut(4 * width);
+        for rows in &mut quads {
+            unsafe { layer_norm4(rows, weight, bias) };
+        }
+        quads.into_remainder()
+    } else {
+        x
+    };
     for row in x.chunks_exact_mut(width) {
         let mean = row.iter().sum::<f32>() / width as f32;
         let variance = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / width as f32;
         let scale = 1.0 / (variance + 1e-5).sqrt();
         for ((v, w), b) in row.iter_mut().zip(weight).zip(bias) {
             *v = (*v - mean) * scale * w + b;
+        }
+    }
+}
+
+/// `layer_norm` of four rows, one in each lane while the means and variances are added, so that each row adds its
+/// values in the same order as the scalar loop does (Rust's float sum starts at -0.0).
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+unsafe fn layer_norm4(rows: &mut [f32], weight: &[f32], bias: &[f32]) {
+    use core::arch::wasm32::*;
+    let width = weight.len();
+    assert!(rows.len() == 4 * width && bias.len() == width);
+    let p = rows.as_mut_ptr();
+    // Values i..i + 4 of the four rows, as four vectors of one value of each row.
+    let columns = |i: usize| unsafe {
+        let r: [v128; 4] = std::array::from_fn(|l| v128_load(p.add(l * width + i).cast()));
+        let (a, b) = (i32x4_shuffle::<0, 4, 1, 5>(r[0], r[1]), i32x4_shuffle::<2, 6, 3, 7>(r[0], r[1]));
+        let (c, d) = (i32x4_shuffle::<0, 4, 1, 5>(r[2], r[3]), i32x4_shuffle::<2, 6, 3, 7>(r[2], r[3]));
+        [i32x4_shuffle::<0, 1, 4, 5>(a, c), i32x4_shuffle::<2, 3, 6, 7>(a, c), i32x4_shuffle::<0, 1, 4, 5>(b, d),
+         i32x4_shuffle::<2, 3, 6, 7>(b, d)]
+    };
+    let n = f32x4_splat(width as f32);
+    let mut sum = f32x4_splat(-0.0);
+    for i in (0..width).step_by(4) {
+        for c in columns(i) {
+            sum = f32x4_add(sum, c);
+        }
+    }
+    let mean = f32x4_div(sum, n);
+    let mut squares = f32x4_splat(-0.0);
+    for i in (0..width).step_by(4) {
+        for c in columns(i) {
+            let d = f32x4_sub(c, mean);
+            squares = f32x4_add(squares, f32x4_mul(d, d));
+        }
+    }
+    let scale = f32x4_div(f32x4_splat(1.0), f32x4_sqrt(f32x4_add(f32x4_div(squares, n), f32x4_splat(1e-5))));
+    let means = [f32x4_extract_lane::<0>(mean), f32x4_extract_lane::<1>(mean), f32x4_extract_lane::<2>(mean), f32x4_extract_lane::<3>(mean)];
+    let scales = [f32x4_extract_lane::<0>(scale), f32x4_extract_lane::<1>(scale), f32x4_extract_lane::<2>(scale), f32x4_extract_lane::<3>(scale)];
+    for l in 0..4 {
+        let (m, s) = (f32x4_splat(means[l]), f32x4_splat(scales[l]));
+        for i in (0..width).step_by(4) {
+            unsafe {
+                let at = p.add(l * width + i);
+                let v = f32x4_mul(f32x4_mul(f32x4_sub(v128_load(at.cast()), m), s), v128_load(weight.as_ptr().add(i).cast()));
+                v128_store(at.cast(), f32x4_add(v, v128_load(bias.as_ptr().add(i).cast())));
+            }
         }
     }
 }
@@ -21,6 +77,19 @@ pub fn normed(x: &[f32], weight: &[f32], bias: &[f32]) -> Vec<f32> {
 
 /// The erf form, as PyTorch's F.gelu.
 pub fn gelu(x: &mut [f32]) {
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    let x = {
+        use core::arch::wasm32::*;
+        let mut lanes = x.chunks_exact_mut(4);
+        for c in &mut lanes {
+            unsafe {
+                let v = v128_load(c.as_ptr().cast());
+                let e = fastmath::erf4(f32x4_mul(v, f32x4_splat(std::f32::consts::FRAC_1_SQRT_2)));
+                v128_store(c.as_mut_ptr().cast(), f32x4_mul(f32x4_mul(f32x4_splat(0.5), v), f32x4_add(f32x4_splat(1.0), e)));
+            }
+        }
+        lanes.into_remainder()
+    };
     for v in x {
         *v = 0.5 * *v * (1.0 + fastmath::erf(*v * std::f32::consts::FRAC_1_SQRT_2));
     }

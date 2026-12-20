@@ -1,19 +1,21 @@
 //! ChibiTTS.synthesize for one utterance, on the weights of a layout-2 GGUF from reference/tts/convert.py.
 use chibi_core::gguf::{Gguf, shape_text};
-use chibi_core::linear::{accumulate, linear_rows};
+use chibi_core::integer::Matrix;
+use chibi_core::linear::accumulate;
 use chibi_core::ops::{gelu, layer_norm};
 use chibi_core::weights::Weights;
 
 use crate::config::Config;
 use crate::layout;
 use crate::ops::{convolve, depthwise, kernels, softmax, transposed};
-use crate::signal::{Fft, edge_gain, filter, gaussian, phase_field, pulse_train};
+use crate::fft::Fft;
+use crate::signal::{edge_gain, filter, gaussian, phase_field, pulse_train};
 
 /// Taps of the duration predictor's convolutions.
 const TAPS: usize = 3;
 
 struct Linear<'a> {
-    w: Weights<'a>,
+    w: Matrix<'a>,
     b: &'a [f32],
     inputs: usize,
     outputs: usize,
@@ -21,7 +23,7 @@ struct Linear<'a> {
 
 impl Linear<'_> {
     fn apply(&self, x: &[f32], rows: usize) -> Vec<f32> {
-        linear_rows(x, &self.w, Some(self.b), rows, self.inputs, self.outputs)
+        self.w.apply(x, Some(self.b), rows, self.inputs, self.outputs)
     }
 }
 
@@ -122,7 +124,7 @@ impl<'a> Tensors<'_, 'a> {
 
     /// A matrix stored as [outputs, inputs], and its bias.
     fn linear(&self, name: &str, inputs: usize, outputs: usize) -> Result<Linear<'a>, String> {
-        Ok(Linear { w: self.stored(&format!("{name}.weight"), &[outputs, inputs])?, b: self.get(&format!("{name}.bias"), &[outputs])?, inputs, outputs })
+        Ok(Linear { w: Matrix::new(self.stored(&format!("{name}.weight"), &[outputs, inputs])?, outputs, inputs), b: self.get(&format!("{name}.bias"), &[outputs])?, inputs, outputs })
     }
 
     fn norm(&self, name: &str, width: usize) -> Result<Norm<'a>, String> {

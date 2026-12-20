@@ -9,7 +9,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="assets/badges/license.svg"></a>
   <img alt="Models: asr, tts, yomi and llm" src="assets/badges/models.svg">
-  <img alt="WebAssembly: 160 to 286 KB per model" src="assets/badges/wasm.svg">
+  <img alt="WebAssembly: 178 to 286 KB per model" src="assets/badges/wasm.svg">
   <img alt="SIMD on one thread" src="assets/badges/simd.svg">
   <img alt="Rust 2024 edition" src="assets/badges/rust.svg">
 </p>
@@ -29,8 +29,8 @@ chibi-yomi, and chibi-llm replying to 60 prompts. The SIMD column is for browser
 | Model | Weights | Relaxed SIMD | SIMD | Memory | Model file | Module |
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 286 KB |
-| chibi-tts with chibi-yomi | int4 | 57.1× real time | 40.9× real time | 10.3 MB | 3.1 MB | 160 KB |
-| chibi-yomi | int4 | 10.1 ms per sentence | 14.2 ms | 10.7 MB | 6.8 MB | 210 KB |
+| chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 178 KB |
+| chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 225 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 195 KB |
 
 Times faster than real time is the length of the audio divided by the time it took. chibi-asr's includes the half second
@@ -160,7 +160,7 @@ from [simulacra-inc/mecari-web](https://huggingface.co/simulacra-inc/mecari-web)
 revision, and checks them as it checks a model; `base` takes them from `mecari-web/` of your own folder. The build's
 script runs with `new Function`, which a Content-Security-Policy allows only with `'unsafe-eval'`.
 
-Mecari reads a sentence of 31 characters in 3.2 ms where chibi-yomi takes 16.9 ms, and takes 182 MB of memory where
+Mecari reads a sentence of 30 characters in 3.1 ms where chibi-yomi takes 8.2 ms, and takes 182 MB of memory where
 chibi-yomi takes 77 MB (Node.js 22 on an Apple M5, 1,000 sentences, 2026-12-20). chibi-yomi is the default, at a
 quarter of the download. On 17,575 sentences close to chibi-yomi's own training text, the two gave the same phones for
 92%; their accents were not compared. The page in `examples/mecari/` speaks a text with each, side by side.

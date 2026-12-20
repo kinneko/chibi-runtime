@@ -18,6 +18,36 @@ pub fn erf(x: f32) -> f32 {
     if x < 0.0 { -y } else { y }
 }
 
+/// `exp` of four values, with the same operations in the same order.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline(always)]
+pub fn exp4(x: core::arch::wasm32::v128) -> core::arch::wasm32::v128 {
+    use core::arch::wasm32::*;
+    let x = f32x4_pmin(f32x4_splat(88.0), f32x4_pmax(f32x4_splat(-87.0), x));
+    let n = f32x4_nearest(f32x4_mul(x, f32x4_splat(std::f32::consts::LOG2_E)));
+    let r = f32x4_sub(f32x4_sub(x, f32x4_mul(n, f32x4_splat(0.693_145_75))), f32x4_mul(n, f32x4_splat(1.428_606_8e-6)));
+    let mut p = f32x4_splat(0.001_391_7);
+    for c in [0.008_333_45, 0.041_666_42, 0.166_666_67, 0.5, 1.0, 1.0] {
+        p = f32x4_add(f32x4_splat(c), f32x4_mul(r, p));
+    }
+    f32x4_mul(p, i32x4_shl(i32x4_add(i32x4_trunc_sat_f32x4(n), i32x4_splat(127)), 23))
+}
+
+/// `erf` of four values, with the same operations in the same order.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline(always)]
+pub fn erf4(x: core::arch::wasm32::v128) -> core::arch::wasm32::v128 {
+    use core::arch::wasm32::*;
+    let a = f32x4_abs(x);
+    let t = f32x4_div(f32x4_splat(1.0), f32x4_add(f32x4_splat(1.0), f32x4_mul(f32x4_splat(0.327_591_1), a)));
+    let mut p = f32x4_splat(1.061_405_4);
+    for c in [-1.453_152_1, 1.421_413_7, -0.284_496_74, 0.254_829_6] {
+        p = f32x4_add(f32x4_splat(c), f32x4_mul(t, p));
+    }
+    let y = f32x4_sub(f32x4_splat(1.0), f32x4_mul(f32x4_mul(t, p), exp4(f32x4_mul(f32x4_neg(a), a))));
+    v128_bitselect(f32x4_neg(y), y, f32x4_lt(x, f32x4_splat(0.0)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
