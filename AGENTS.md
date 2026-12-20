@@ -78,7 +78,8 @@ of GGUF, wasm or the browser belongs in a model repository.
 
 - `stage` converts the pinned checkpoints (`convert.py --pinned`) and writes the files' sizes and hashes into
   `js/catalog.mjs`; `pin` refuses a file on Hugging Face that differs from them and writes each repository's revision.
-  The package's version follows the models' (0.1.0 first), and its Git tag is `v<version>`.
+  The package's version began at the models' 0.1.0 and goes on by itself: a release that adds to or changes the
+  interface raises the minor version, one that only fixes or speeds it up raises the patch. Its Git tag is `v<version>`.
 - simulacra-inc/mecari-web is a copy of Google's files for `js/mecari.mjs`, unchanged: the script and .wasm of Mecari's
   demo page and the model `mecari_prons_pitch`, laid out as on that page, with a README that says which commit and
   release each is from. For a newer build, upload its files as a new commit (never rewrite the history: released
