@@ -1,6 +1,6 @@
 {
   "name": "chibi-runtime-mecari",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Google's Mecari as the reader of chibi-tts in chibi-runtime: Japanese pronunciations and pitch accents in the browser",
   "license": "Apache-2.0",
   "type": "module",
@@ -27,7 +27,7 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "chibi-runtime": "^0.3.0"
+    "chibi-runtime": ">=0.3.0"
   },
   "devDependencies": {
     "chibi-runtime": "file:.."

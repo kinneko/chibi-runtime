@@ -93,7 +93,11 @@ of GGUF, wasm or the browser belongs in a model repository.
   and try `examples/mecari/`.
 - chibi-runtime-mecari is released from `mecari/` as chibi-runtime is, with `npm pack` (which runs `tools/mecari.mjs`)
   and the tarball tried in an empty project with chibi-runtime. Its version goes by the same rule from 0.1.0, its Git
-  tag is `mecari-v<version>`, and its peer dependency names the minor version of chibi-runtime it was tried with.
+  tag is `mecari-v<version>`. Its peer dependency names the oldest chibi-runtime it works with and no newest one, so
+  that a release of chibi-runtime needs none of this package: with `^0.3.0`, npm refused it beside 0.4.0, which had
+  changed nothing it uses. It uses `fetchBytes` and `fetchChecked` of the package's root, `layer1` of
+  `chibi-runtime/tts`, and the `reader` option of that module's `load`; a release that changes one of these says so
+  and brings a release of this package.
 
 ## Workflow
 
