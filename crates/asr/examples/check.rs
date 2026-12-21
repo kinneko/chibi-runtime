@@ -1,6 +1,7 @@
 //! Compares the native build with the dumps of reference/asr/dump.py: for each utterance, the stages before the searches
 //! (max |diff| over all utterances), then the two CTC heads' greedy texts, the decoder's beam, the CTC prefix beam, the
-//! candidates with their scores, the chosen text, and the streaming encoder's output and greedy texts.
+//! candidates with their scores, the chosen text, and the streaming encoder's output and greedy texts. The streaming
+//! encoder is also given the audio as it arrives, which must give exactly what it gives for the whole utterance.
 //!
 //!   cargo run --release -p chibi-asr --example check-asr -- <model.gguf> <dump dir> [--limit N]
 //!
@@ -56,8 +57,9 @@ fn main() {
 
     let names = ["features", "subsampled", "encoded", "kana_log_probs", "decoder_first", "stream_encoded"];
     let mut stages: Vec<Stage> = names.iter().map(|_| Stage::default()).collect();
-    let keys = ["kana", "ctc", "beam best", "beam all", "prefix", "cands", "sel", "stream kana", "stream ctc"];
-    let mut same = [0usize; 9];
+    let keys = ["kana", "ctc", "beam best", "beam all", "prefix", "cands", "sel", "stream kana", "stream ctc",
+                "stream as the audio arrives"];
+    let mut same = [0usize; 10];
     let (mut dec_diffs, mut ctc_diffs, mut wall, mut chunk_ms) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let clock = Instant::now();
     let now = || clock.elapsed().as_secs_f64() * 1000.0;
@@ -81,6 +83,12 @@ fn main() {
         if folder.join("stream_encoded.npy").exists() {
             stages[5].add(&encoded, &read("stream_encoded"));
         }
+        // As `listen` reads an utterance: each whole chunk once, when its audio has arrived, 1,024 samples at a time.
+        let (mut streamed, mut arriving) = (model.streamed(), Vec::new());
+        for arrived in (1024..=audio.len()).step_by(1024) {
+            model.stream_arrived(&mut streamed, &audio[..arrived], &now, &mut |x| arriving.extend_from_slice(x));
+        }
+        let whole = streamed.frames > 0 && encoded.get(..arriving.len()) == Some(&arriving[..]);
         let beam: Vec<&str> = out.beam.iter().map(|(s, _)| s.as_str()).collect();
         let prefix: Vec<&str> = out.prefix.iter().map(|(s, _)| s.as_str()).collect();
         let cands: Vec<&str> = out.cands.iter().map(|c| c.text.as_str()).collect();
@@ -89,7 +97,7 @@ fn main() {
             out.kana == meta["kana"], out.ctc == meta["ctc"],
             beam.first().copied().unwrap_or("") == texts(&meta["beams"]).first().copied().unwrap_or(""),
             beam == texts(&meta["beams"]), prefix == texts(&meta["prefix"]), cands == want_cands, out.sel == meta["text"],
-            stream["kana"] == meta["stream"]["kana"], stream["ctc"] == meta["stream"]["ctc"],
+            stream["kana"] == meta["stream"]["kana"], stream["ctc"] == meta["stream"]["ctc"], whole,
         ];
         for (s, c) in same.iter_mut().zip(checks) {
             *s += usize::from(c);

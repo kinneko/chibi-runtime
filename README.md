@@ -9,7 +9,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="assets/badges/license.svg"></a>
   <img alt="Models: asr, tts, yomi and llm" src="assets/badges/models.svg">
-  <img alt="WebAssembly: 178 to 291 KB per model" src="assets/badges/wasm.svg">
+  <img alt="WebAssembly: 178 to 302 KB per model" src="assets/badges/wasm.svg">
   <img alt="SIMD on one thread" src="assets/badges/simd.svg">
   <img alt="Rust 2024 edition" src="assets/badges/rust.svg">
 </p>
@@ -28,7 +28,7 @@ chibi-yomi, and chibi-llm replying to 60 prompts. The SIMD column is for browser
 
 | Model | Weights | Relaxed SIMD | SIMD | Memory | Model file | Module |
 |---|---|---|---|---|---|---|
-| chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 291 KB |
+| chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
 | chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 178 KB |
 | chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 225 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
@@ -78,6 +78,29 @@ const reply = chat.reply(card, [{ role: "user", content: "ただいま、今日�
 A name alone means int8 for chibi-asr and chibi-llm and int4 for chibi-tts and chibi-yomi; `:int8` or `:int4` picks the
 other. `chibi-runtime/yomi` gives chibi-yomi's Reader on its own. Run each model in a Web Worker, as `web/*.worker.mjs`
 does, so that the page stays responsive.
+
+`recognize` reads one utterance: chibi-asr was trained on utterances of up to 20 s, and it drops a last sentence that
+the audio cuts short. For a microphone, a `Listener` takes the recording as it arrives. It ends an utterance where the
+speaker pauses and gives its final text there, and it reads each 0.64 s of audio once, so a long recording costs no
+more per caption than a short one:
+
+```js
+const listener = recognizer.listen();                         // listen(0.8) waits for a longer pause than 0.6 s
+
+// For each piece of the microphone's audio, an Int16Array at 16 kHz of any length:
+const { utterances, partial } = JSON.parse(listener.push(samples));
+for (const u of utterances) console.log(u.text, u.kana);      // the utterances that ended in this piece
+caption.textContent = partial;                                // the one being spoken, so far
+
+// When the recording stops, the utterance being spoken ends there:
+const rest = JSON.parse(listener.finish()).utterances;
+listener.free();
+```
+
+An utterance is what `recognize` gives for it, with its `text`, its `start` and `end` in the recording in seconds, and
+the `ms` it took. The pauses are found by the level of the audio, with no other model. An utterance that passes 10 s
+ends at a pause of 0.2 s, and at 15 s without one. `web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone
+feeding one.
 
 To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
 `catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's

@@ -18,6 +18,17 @@ struct LayerState {
     conv: Vec<f32>,
 }
 
+/// What is kept of one utterance between its chunks, so that a chunk is read once, when its audio arrives: each block's
+/// state, the RoPE angles of the positions so far, and the two CTC heads' best token of every frame read.
+pub struct Streamed {
+    states: Vec<LayerState>,
+    table: (Vec<f32>, Vec<f32>),
+    /// The subsampled frames read.
+    pub frames: usize,
+    kana: Vec<usize>,
+    text: Vec<usize>,
+}
+
 impl Model<'_> {
     fn stream_attention(&self, block: &Block, x: &[f32], rows: usize, p0: usize, state: &mut LayerState,
                         table: &(Vec<f32>, Vec<f32>)) -> Vec<f32> {
@@ -105,55 +116,102 @@ impl Model<'_> {
 
     /// `stream`, giving `encoded` each chunk's encoder output [rows, d], for the check.
     pub fn stream_with(&self, samples: &[f32], now: &dyn Fn() -> f64, encoded: &mut dyn FnMut(&[f32])) -> serde_json::Value {
-        let d = self.c.d;
         if samples.len() < WIN {
             return json!({"kana": "", "frames": 0, "chunks": []});
         }
-        let frames = (samples.len() - WIN) / HOP + 1;
-        let t1 = if frames >= 3 { (frames - 3) / 2 + 1 } else { 0 };
-        let total = if t1 >= 3 { (t1 - 3) / 2 + 1 } else { 0 };
-        let table = rope_table(total.max(1), d / self.c.heads / 2);
-        let mut states: Vec<LayerState> = (0..self.blocks.len())
-            .map(|_| LayerState { k: Vec::new(), v: Vec::new(), conv: vec![0f32; (self.c.kernel - 1) * d] }).collect();
-        let mut best: Vec<usize> = Vec::new();
-        let mut text_best: Vec<usize> = Vec::new();
+        let total = stream_frames(samples.len());
+        let mut streamed = self.streamed();
         let mut chunks = Vec::new();
-        let mut start = 0;
-        while start < total {
-            let end = (start + self.c.chunk).min(total);
-            let t0 = now();
-            let (f0, f1) = (4 * start, 4 * (end - 1) + 7);
-            let (feats, n) = self.fbank.features(&samples[f0 * HOP..(f1 - 1) * HOP + WIN]);
-            let t_fbank = now();
-            let (mut x, rows) = self.subsample(&feats, n);
-            debug_assert_eq!(rows, end - start);
-            let t_sub = now();
-            for (block, state) in self.blocks.iter().zip(states.iter_mut()) {
-                let f = block.ff1.apply(&x, rows);
-                add_scaled(&mut x, &f, 0.5);
-                let a = self.stream_attention(block, &x, rows, start, state, &table);
-                add(&mut x, &a);
-                let c = self.stream_conv(block, &x, rows, state);
-                add(&mut x, &c);
-                let f = block.ff2.apply(&x, rows);
-                add_scaled(&mut x, &f, 0.5);
-            }
-            self.norm.apply(&mut x);
-            let t_enc = now();
-            encoded(&x);
-            best.extend(self.kana_logits(&x, rows).chunks_exact(self.c.n_tokens).map(argmax));
-            let mut lp = self.text_logits(&x, rows);
-            for row in lp.chunks_exact_mut(self.c.n_text) {
-                log_softmax(row);
-            }
-            text_best.extend(lp.chunks_exact(self.c.n_text).map(argmax));
-            let t_heads = now();
-            chunks.push(json!({"rows": rows, "fbank": t_fbank - t0, "subsample": t_sub - t_fbank, "encoder": t_enc - t_sub,
-                               "heads": t_heads - t_enc, "total": t_heads - t0}));
-            start = end;
+        while streamed.frames < total {
+            let end = (streamed.frames + self.c.chunk).min(total);
+            chunks.push(self.stream_chunk(&mut streamed, samples, end, now, encoded));
         }
-        let kana: String = ctc_greedy(&best).iter().map(|&c| self.tokens[c as usize].as_str()).collect();
-        let ctc: String = ctc_greedy(&text_best).iter().map(|&c| self.shown[c as usize].as_str()).collect();
+        let (kana, ctc) = self.stream_texts(&streamed);
         json!({"kana": kana, "ctc": ctc, "frames": total, "chunks": chunks})
     }
+
+    /// An utterance of which nothing has been read yet.
+    pub fn streamed(&self) -> Streamed {
+        let d = self.c.d;
+        Streamed {
+            states: (0..self.blocks.len())
+                .map(|_| LayerState { k: Vec::new(), v: Vec::new(), conv: vec![0f32; (self.c.kernel - 1) * d] }).collect(),
+            table: (Vec::new(), Vec::new()),
+            frames: 0,
+            kana: Vec::new(),
+            text: Vec::new(),
+        }
+    }
+
+    /// Reads every whole chunk that `samples`, the utterance from its start to now, hold past what `streamed` has read,
+    /// and says whether there was one. A chunk reads no audio after its own, so the chunks read this way are the ones
+    /// `stream` reads out of the whole utterance.
+    pub fn stream_arrived(&self, streamed: &mut Streamed, samples: &[f32], now: &dyn Fn() -> f64,
+                          encoded: &mut dyn FnMut(&[f32])) -> bool {
+        let before = streamed.frames;
+        while stream_frames(samples.len()) >= streamed.frames + self.c.chunk {
+            let end = streamed.frames + self.c.chunk;
+            self.stream_chunk(streamed, samples, end, now, encoded);
+        }
+        streamed.frames > before
+    }
+
+    /// Reads the subsampled frames from where `streamed` stopped up to `end`, out of the utterance's `samples` from its
+    /// start, and gives the milliseconds of each stage. `encoded` gets the encoder's output [rows, d].
+    fn stream_chunk(&self, streamed: &mut Streamed, samples: &[f32], end: usize, now: &dyn Fn() -> f64,
+                        encoded: &mut dyn FnMut(&[f32])) -> serde_json::Value {
+        let start = streamed.frames;
+        let half = self.c.d / self.c.heads / 2;
+        // A position's angles do not depend on how many positions the table holds, so a table that grows gives what one
+        // made for the whole utterance would.
+        if streamed.table.0.len() < end * half {
+            streamed.table = rope_table((2 * end).max(self.c.chunk), half);
+        }
+        let t0 = now();
+        let (f0, f1) = (4 * start, 4 * (end - 1) + 7);
+        let (feats, n) = self.fbank.features(&samples[f0 * HOP..(f1 - 1) * HOP + WIN]);
+        let t_fbank = now();
+        let (mut x, rows) = self.subsample(&feats, n);
+        debug_assert_eq!(rows, end - start);
+        let t_sub = now();
+        for (block, state) in self.blocks.iter().zip(streamed.states.iter_mut()) {
+            let f = block.ff1.apply(&x, rows);
+            add_scaled(&mut x, &f, 0.5);
+            let a = self.stream_attention(block, &x, rows, start, state, &streamed.table);
+            add(&mut x, &a);
+            let c = self.stream_conv(block, &x, rows, state);
+            add(&mut x, &c);
+            let f = block.ff2.apply(&x, rows);
+            add_scaled(&mut x, &f, 0.5);
+        }
+        self.norm.apply(&mut x);
+        let t_enc = now();
+        encoded(&x);
+        streamed.kana.extend(self.kana_logits(&x, rows).chunks_exact(self.c.n_tokens).map(argmax));
+        let mut lp = self.text_logits(&x, rows);
+        for row in lp.chunks_exact_mut(self.c.n_text) {
+            log_softmax(row);
+        }
+        streamed.text.extend(lp.chunks_exact(self.c.n_text).map(argmax));
+        let t_heads = now();
+        streamed.frames = end;
+        json!({"rows": rows, "fbank": t_fbank - t0, "subsample": t_sub - t_fbank, "encoder": t_enc - t_sub,
+               "heads": t_heads - t_enc, "total": t_heads - t0})
+    }
+
+    /// The two CTC heads' greedy texts of what `streamed` has read: the reading and the text to show.
+    pub fn stream_texts(&self, streamed: &Streamed) -> (String, String) {
+        (ctc_greedy(&streamed.kana).iter().map(|&c| self.tokens[c as usize].as_str()).collect(),
+         ctc_greedy(&streamed.text).iter().map(|&c| self.shown[c as usize].as_str()).collect())
+    }
+}
+
+/// The subsampled frames in `samples` samples: a log-mel frame every HOP, then two convolutions of 3 taps and stride 2.
+fn stream_frames(samples: usize) -> usize {
+    if samples < WIN {
+        return 0;
+    }
+    let frames = (samples - WIN) / HOP + 1;
+    let t1 = if frames >= 3 { (frames - 3) / 2 + 1 } else { 0 };
+    if t1 >= 3 { (t1 - 3) / 2 + 1 } else { 0 }
 }

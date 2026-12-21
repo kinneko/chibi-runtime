@@ -1,6 +1,7 @@
 pub mod decoder;
 pub mod fbank;
 pub mod layout;
+pub mod listen;
 pub mod model;
 pub mod recognize;
 pub mod search;

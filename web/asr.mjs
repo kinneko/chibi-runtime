@@ -1,6 +1,6 @@
 // The ASR tab: the microphone or an audio file, written down by chibi-asr. While recording, the streaming CTC shows the
-// utterance so far, without its reading; at the end, recognize gives the CTC, the decoder's best and the rescored text,
-// any of which can be shown afterwards.
+// utterance being spoken, without its reading; where the speaker pauses, recognize gives that utterance's CTC, the
+// decoder's best and the rescored text, any of which can be shown afterwards.
 import { buildName, chips, details, mb, metrics, models, ms, picker, say, turn, worker } from "./page.mjs";
 
 const RATE = 16000;
@@ -14,12 +14,10 @@ function agreed(a, b) {
 }
 
 /**
- * The text of a recording while it goes on. Each caption is written over the whole recording so far, so a later one may
- * rewrite the end of an earlier one, and it ends in 。 only because the audio stops there for now, which goes. What two
- * captions in a row agree on is shown as said; the rest is fainter. New characters come in one at a time, so that the
- * text runs on between captions instead of jumping at each. A caption no longer than the text shown is let be: once
- * the speaker stops, captions of the same audio keep swapping its last words, which flickered on screen; the final text
- * puts right what they would have.
+ * The text of an utterance while it is spoken. A caption comes with each 0.64 s chunk and ends in 。 only because the
+ * audio stops there for now, which goes. What two captions in a row agree on is shown as said; the rest is fainter. New
+ * characters come in one at a time, so that the text runs on between captions instead of jumping at each. A caption no
+ * longer than the text shown is let be; the final text puts right what it would have.
  */
 function liveText(view) {
   const text = view.item.querySelector(".text");
@@ -89,7 +87,7 @@ export function mount(section) {
     ]);
     const rows = [["Model", model.label], ["File", mb(model.bytes)], ["Load", `${ms(model.fetchMs)} fetch · ${ms(model.loadMs)} setup`],
                   ["Weights", Object.entries(model.kinds).map(([k, n]) => `${k} × ${n}`).join(", ")]];
-    if (partial) rows.push(["Streaming", `${partial.seconds.toFixed(1)} s in ${ms(partial.ms)}`]);
+    if (partial) rows.push(["Streaming", `a 0.64 s chunk in ${ms(partial.ms)}`]);
     rows.push(["Build", buildName]);
     details(section, rows);
   };
@@ -124,6 +122,11 @@ export function mount(section) {
       last = data;
       say(section, "");
       show();
+    } else if (data.type === "stopped") {
+      // A caption whose utterance was too short to read has no final text coming.
+      caption?.stop();
+      live?.item.remove();
+      [live, caption] = [null, null];
     } else if (data.type === "error") say(section, data.message, true);
   };
 

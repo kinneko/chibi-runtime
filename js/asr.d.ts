@@ -5,3 +5,26 @@ import type * as Asr from "../dist/asr/web/simd/chibi_asr.js";
 export declare function runtime(): Promise<typeof Asr>;
 /** A Recognizer of `model`, "chibi-asr" by default. */
 export declare function load(model?: Model, options?: FetchOptions): Promise<Asr.Recognizer>;
+
+/** One utterance of a recording, in what `JSON.parse` gives of a Listener's `push` or `finish`. */
+export interface Utterance {
+  /** The text: `sel`, or `ctc` where the rescoring chose none. */
+  text: string;
+  /** The reading in katakana. */
+  kana: string;
+  /** Where the utterance starts and ends in the recording, in seconds. */
+  start: number;
+  end: number;
+  /** The milliseconds `recognize` took. */
+  ms: number;
+  /** The rest of what `recognize` gives: sel, ctc, beam, prefix, cands, frames, nodes, time. */
+  [key: string]: unknown;
+}
+
+/** What `JSON.parse` gives of a Listener's `push` or `finish`. */
+export interface Heard {
+  /** The utterances that ended in this piece of the recording. */
+  utterances: Utterance[];
+  /** The text so far of the utterance being spoken; empty between utterances. */
+  partial: string;
+}
