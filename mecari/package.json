@@ -1,0 +1,38 @@
+{
+  "name": "chibi-runtime-mecari",
+  "version": "0.1.0",
+  "description": "Google's Mecari as the reader of chibi-tts in chibi-runtime: Japanese pronunciations and pitch accents in the browser",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/simulacra-inc/chibi-runtime.git",
+    "directory": "mecari"
+  },
+  "homepage": "https://github.com/simulacra-inc/chibi-runtime/tree/main/mecari",
+  "keywords": ["mecari", "pitch-accent", "g2p", "text-to-speech", "japanese", "webassembly", "wasm"],
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.mjs" }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "files.mjs",
+    "google/",
+    "LICENSE",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "chibi-runtime": "^0.3.0"
+  },
+  "devDependencies": {
+    "chibi-runtime": "file:.."
+  },
+  "scripts": {
+    "prepack": "node ../tools/mecari.mjs"
+  }
+}

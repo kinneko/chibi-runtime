@@ -1,8 +1,8 @@
 // The page: each sentence of a text, read by chibi-yomi and by Mecari, and spoken by chibi-tts with each reading.
 // ?models=<url> fetches every file from a folder laid out as the Hugging Face repositories are (chibi-tts/, chibi-yomi/
 // and mecari-web/), not from the Hub.
-import { loadMecari } from "../../js/mecari.mjs";
-import { load } from "../../js/tts.mjs";
+import { loadMecari } from "../../mecari/index.mjs";
+import { load } from "chibi-runtime/tts";
 
 const EXAMPLES = [
   "箸を持って、橋を渡る。今日はいい天気ですね！",

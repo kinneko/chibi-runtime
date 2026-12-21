@@ -1,5 +1,5 @@
-import type { FetchOptions } from "./index.js";
-import type { Layer1 } from "./tts.js";
+import type { FetchOptions } from "chibi-runtime";
+import type { Layer1 } from "chibi-runtime/tts";
 
 /**
  * A part of a word as Mecari reads it. `moras` is its pronunciation in hiragana, mora by mora; `falls` is the mora the
@@ -22,9 +22,8 @@ export interface MecariReader {
 export declare function reading(tokens: MecariToken[]): string;
 
 /**
- * Mecari, Google's Japanese pronunciation and pitch-accent predictor, as a reader for chibi-runtime/tts's `load`. Its
- * build and model (29 MB) come from simulacra-inc/mecari-web on Hugging Face at the catalog's revision, or from
- * <base>/mecari-web/, and are checked against the catalog. The build's script is run with `new Function`, which a
- * Content-Security-Policy allows only with 'unsafe-eval'.
+ * Mecari, Google's Japanese pronunciation and pitch-accent predictor, as a reader for chibi-runtime/tts's `load`. The
+ * build of Mecari's demo page is in this package; its model (25 MB) comes from simulacra-inc/mecari-web on Hugging
+ * Face at the revision files.mjs names, or from <base>/mecari-web/, and is checked against files.mjs.
  */
 export declare function loadMecari(options?: Pick<FetchOptions, "base" | "hub" | "cache" | "progress">): Promise<MecariReader>;

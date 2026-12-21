@@ -145,20 +145,19 @@ reading without them sounds flat. `read_layer1` is called for one sentence at a 
 once, not a promise. What it returns is `{ symbols, pitch }`, the phones between `<bos>` and `<eos>` with the pitch of
 each one's mora, which `Layer1` in `js/tts.d.ts` describes for a reader that makes it itself.
 
-`chibi-runtime/mecari` is such a reader, made of [Mecari](https://github.com/google/mecari), Google's Japanese
-pronunciation and pitch-accent predictor:
+[chibi-runtime-mecari](mecari/), a package of its own, is such a reader, made of
+[Mecari](https://github.com/google/mecari), Google's Japanese pronunciation and pitch-accent predictor:
 
 ```js
 import { load } from "chibi-runtime/tts";
-import { loadMecari } from "chibi-runtime/mecari";
+import { loadMecari } from "chibi-runtime-mecari";
 
 const speaker = await load("chibi-tts", { reader: await loadMecari() });
 ```
 
-Mecari has no package of its own, so `loadMecari` fetches the build of Mecari's demo page and one of its models (29 MB)
-from [simulacra-inc/mecari-web](https://huggingface.co/simulacra-inc/mecari-web), a copy of Google's files at a fixed
-revision, and checks them as it checks a model; `base` takes them from `mecari-web/` of your own folder. The build's
-script runs with `new Function`, which a Content-Security-Policy allows only with `'unsafe-eval'`.
+It has the build of Mecari's demo page in it, and fetches one of Mecari's models (25 MB) from
+[simulacra-inc/mecari-web](https://huggingface.co/simulacra-inc/mecari-web), a copy of Google's files at a fixed
+revision, and checks it as chibi-runtime checks a model.
 
 Mecari reads a sentence of 30 characters in 3.1 ms where chibi-yomi takes 8.2 ms, and takes 182 MB of memory where
 chibi-yomi takes 77 MB (Node.js 22 on an Apple M5, 1,000 sentences, 2026-12-20). chibi-yomi is the default, at a
@@ -172,8 +171,10 @@ git clone https://github.com/simulacra-inc/chibi-runtime.git
 cd chibi-runtime
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
-node --test                # model downloads, cache checks and readings
 node tools/build.mjs        # dist/<model>/web/<simd|relaxed>/
+node tools/mecari.mjs       # mecari/google/, the files of Google's that chibi-runtime-mecari runs
+npm install --prefix mecari # chibi-runtime, linked, for mecari/'s tests
+node --test                # model downloads, cache checks and readings
 node tools/serve.mjs        # http://127.0.0.1:8800/, a page that tries the models
 ```
 

@@ -21,12 +21,14 @@ of GGUF, wasm or the browser belongs in a model repository.
   on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `tts.mjs`, `yomi.mjs`
   and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs` for a reader of chibi-tts
   that is not chibi-yomi; `tools/check/layer1.mjs` compares the two on a model file and records the runtime's answers in
-  `test/layer1.json`, and a change to either file changes the other in the same commit. `mecari.mjs` is such a reader,
-  made of Google's Mecari: it drives the build of Mecari's demo page, whose interface is not a published one, so it is
-  tried again with each newer build. `web/` is the page that tries them, `examples/` holds pages that show one use,
-  `tools/` builds, serves, measures and writes the catalog, and `assets/` holds the README's images; its badges are
-  drawn outside the repository, as the figures are.
-- `target/`, `dist/` and `reference/*/out/` are generated. Model files and audio stay out of Git.
+  `test/layer1.json`, and a change to either file changes the other in the same commit. `web/` is the page that tries
+  them, `examples/` holds pages that show one use, `tools/` builds, serves, measures and writes the catalog, and
+  `assets/` holds the README's images; its badges are drawn outside the repository, as the figures are.
+- `mecari/` is the npm package chibi-runtime-mecari, a reader of chibi-tts made of Google's Mecari, which depends on
+  chibi-runtime. It drives the build of Mecari's demo page, whose interface is not a published one, so it is tried
+  again with each newer build; `files.mjs` names that build's files and the model, and `tools/mecari.mjs` copies the
+  script and the .wasm into `mecari/google/`.
+- `target/`, `dist/`, `mecari/google/` and `reference/*/out/` are generated. Model files and audio stay out of Git.
 
 ## GGUF
 
@@ -82,11 +84,16 @@ of GGUF, wasm or the browser belongs in a model repository.
   `js/catalog.mjs`; `pin` refuses a file on Hugging Face that differs from them and writes each repository's revision.
   The package's version began at the models' 0.1.0 and goes on by itself: a release that adds to or changes the
   interface raises the minor version, one that only fixes or speeds it up raises the patch. Its Git tag is `v<version>`.
-- simulacra-inc/mecari-web is a copy of Google's files for `js/mecari.mjs`, unchanged: the script and .wasm of Mecari's
-  demo page and the model `mecari_prons_pitch`, laid out as on that page, with a README that says which commit and
-  release each is from. For a newer build, upload its files as a new commit (never rewrite the history: released
-  packages fetch the older revisions), write their sizes and hashes into `MODELS` of `tools/catalog.mjs`, run
-  `node tools/catalog.mjs pin mecari-web`, and try `examples/mecari/`.
+- A package runs only code it holds. What it fetches when it runs is data, a model or a dictionary, checked against
+  the size and SHA-256 the package names; a reviewer of the package reads all it can run.
+- simulacra-inc/mecari-web is a copy of Google's files, unchanged: the script and .wasm of Mecari's demo page and the
+  model `mecari_prons_pitch`, laid out as on that page, with a README that says which commit and release each is from.
+  For a newer build, upload its files as a new commit (never rewrite the history: released packages fetch the older
+  revisions), write the revision and the files' sizes and hashes into `mecari/files.mjs`, run `node tools/mecari.mjs`,
+  and try `examples/mecari/`.
+- chibi-runtime-mecari is released from `mecari/` as chibi-runtime is, with `npm pack` (which runs `tools/mecari.mjs`)
+  and the tarball tried in an empty project with chibi-runtime. Its version goes by the same rule from 0.1.0, its Git
+  tag is `mecari-v<version>`, and its peer dependency names the minor version of chibi-runtime it was tried with.
 
 ## Workflow
 

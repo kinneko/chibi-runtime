@@ -2,19 +2,20 @@
 
 A page that speaks each sentence of a text twice, once read by chibi-yomi and once read by
 [Mecari](https://github.com/google/mecari), Google's Japanese pronunciation and pitch-accent predictor, and marks the
-accent phrases the two read differently. `chibi-runtime/mecari` is the reader (see "Another reader" in the
+accent phrases the two read differently. chibi-runtime-mecari, in `mecari/`, is the reader (see "Another reader" in the
 [README](../../README.md#another-reader)); this page is `page.mjs` and `index.html`.
 
 ```sh
+node tools/mecari.mjs       # mecari/google/, Google's script and .wasm
 node tools/serve.mjs        # then http://127.0.0.1:8800/examples/mecari/
 ```
 
-The first load fetches 39 MB from Hugging Face: chibi-tts, chibi-yomi and Mecari's build and model.
+The first load fetches 35 MB from Hugging Face: chibi-tts, chibi-yomi and Mecari's model.
 
 ## How Mecari's output becomes a reading
 
 Mecari gives each word's pronunciation in parts, and for each part whether it starts an accent phrase and after which of
-its moras the pitch falls. `reading` in `js/mecari.mjs` writes that as `layer1` takes it:
+its moras the pitch falls. `reading` in `mecari/index.mjs` writes that as `layer1` takes it:
 
 | Mecari | Reading |
 | --- | --- |

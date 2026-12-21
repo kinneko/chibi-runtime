@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { reading } from "../js/mecari.mjs";
-import { layer1 } from "../js/tts.mjs";
+import { reading } from "../index.mjs";
+import { layer1 } from "chibi-runtime/tts";
 
 // Tokens as loadMecari's analyze gives them, written shortly: "と|ー|きょ|ー 3 S" is a part of four moras whose pitch
 // falls after the third and which starts an accent phrase; "P" is a pause and "X" a mark that is not spoken.

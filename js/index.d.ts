@@ -1,6 +1,6 @@
 export interface CatalogFile { type: string; file: string; size: number; sha256: string }
-/** `crate` names the runtime of a chibi model; mecari-web, whose files are not a model of chibi-runtime's, has none. */
-export interface CatalogModel { name: string; crate?: string; repository: string; type: string; revision: string | null; files: CatalogFile[] }
+/** `crate` names the runtime of the chibi model. */
+export interface CatalogModel { name: string; crate: string; repository: string; type: string; revision: string | null; files: CatalogFile[] }
 export declare const catalog: { models: CatalogModel[] };
 
 /**
@@ -34,6 +34,12 @@ export declare function resolve(name: string): { entry: CatalogModel; file: Cata
 export declare function urlOf(name: string, options?: Pick<FetchOptions, "url" | "base" | "hub">): string | null;
 /** The bytes of a catalog name's file, checked against the catalog's size and SHA-256. */
 export declare function fetchModel(name: string, options?: FetchOptions): Promise<Uint8Array>;
+/**
+ * The bytes at `url`, checked against `want`'s size and SHA-256 and kept in Cache Storage as a catalog name's file is:
+ * for a file of another package's, which names its own files.
+ */
+export declare function fetchChecked(url: string | URL, want: { size: number; sha256: string },
+                                     options?: Pick<FetchOptions, "progress" | "cache">): Promise<Uint8Array>;
 /** The text of a catalog name's file, such as "chibi-yomi:words". */
 export declare function fetchText(name: string, options?: FetchOptions): Promise<string>;
 /** The bytes of a file in a repository on the Hub, checked against the size and hash its API gives; null if absent. */

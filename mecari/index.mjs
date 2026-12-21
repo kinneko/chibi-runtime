@@ -3,15 +3,17 @@
 //
 //   const speaker = await load("chibi-tts", { reader: await loadMecari() });
 //
-// Mecari has no package. This drives the build of its demo page (mecari_wasm_wrapper.js and .wasm) with the model
-// mecari_prons_pitch, which writes long vowels with ー and は as わ, and gives the accent phrases and where the pitch
-// falls in each. That build's interface is the demo's own and its files are replaced with each build of the page, so
-// the three files come from simulacra-inc/mecari-web, a copy at the revision the catalog names.
-import { fetchModel, resolve } from "./fetch.mjs";
-import { layer1 } from "./layer1.mjs";
+// Google publishes no package of Mecari. This drives the build of its demo page (mecari_wasm_wrapper.js and .wasm)
+// with the model mecari_prons_pitch, which writes long vowels with ー and は as わ, and gives the accent phrases and
+// where the pitch falls in each. That build's interface is the demo's own and its files are replaced with each build
+// of the page, so the script and the .wasm are in this package, in google/, as simulacra-inc/mecari-web has them at
+// the revision files.mjs names; the model is fetched from there.
+import { fetchBytes, fetchChecked } from "chibi-runtime";
+import { layer1 } from "chibi-runtime/tts";
+import files from "./files.mjs";
 
 const MODEL = "mecari_prons_pitch";
-const FILES = ["script", "wasm", "model"];
+const HUB = "https://huggingface.co";
 
 // Whether layer1 reads a ー after the kana of a phrase: as the last vowel before it, or as ん once more after ん.
 const lengthens = (kana) => /[^んンっッー']/.test(kana) || /[んン][ー']*$/.test(kana);
@@ -61,11 +63,10 @@ export function reading(tokens) {
   return phrases.map((phrase, i) => phrase.kana + (i + 1 === phrases.length ? "" : phrase.pause ? "_" : "/")).join("");
 }
 
-// The script is a classic one that defines loadMecariWasm. It is run from its checked bytes, so not by a <script> or an
-// import of where it came from, and the same way in a page, a worker and Node. In Node it asks for require and
-// __dirname to read its .wasm file, which instantiateWasm below gives it instead.
-async function wrapper(script) {
-  const define = new Function("require", "__filename", "__dirname", `${script.replace(/^#!.*/, "")}\nreturn loadMecariWasm;`);
+// In Node the script asks for require and __dirname to read its .wasm file, which instantiateWasm below gives it
+// instead.
+async function wrapper() {
+  const { default: define } = await import("./google/mecari_wasm_wrapper.mjs");
   if (!globalThis.process?.versions?.node) return define();
   // The module's name is a variable so that a bundler for the browser leaves it alone.
   const name = "node:module";
@@ -73,28 +74,21 @@ async function wrapper(script) {
   return define(createRequire(import.meta.url), import.meta.filename, import.meta.dirname);
 }
 
-/**
- * A reader of Mecari, for load's `reader`. Its three files are fetched as a model's are: from `base` (in
- * <base>/mecari-web/) or `hub`, checked against the catalog, and kept in Cache Storage unless `cache` is false.
- * `progress` gets the fraction of their bytes received. The reader also has analyze(sentence), Mecari's tokens, and
- * reading(sentence), the kana that read_layer1 makes layer 1 of.
- */
-export async function loadMecari({ base, hub, cache, progress } = {}) {
-  const sizes = FILES.map((type) => resolve(`mecari-web:${type}`).file.size);
-  const total = sizes.reduce((sum, size) => sum + size, 0);
-  const received = FILES.map(() => 0);
-  const report = (i, fraction) => {
-    received[i] = fraction * sizes[i];
-    progress?.(received.reduce((sum, bytes) => sum + bytes, 0) / total);
-  };
-  // A file from Cache Storage, or one sent without its length, tells no progress until it is all there.
-  const [script, binary, model] = await Promise.all(FILES.map(async (type, i) => {
-    const bytes = await fetchModel(`mecari-web:${type}`, { base, hub, cache, progress: (fraction) => report(i, fraction) });
-    report(i, 1);
-    return bytes;
-  }));
+const trimmed = (url) => String(url).replace(/\/+$/, "");
 
-  const start = await wrapper(new TextDecoder().decode(script));
+/**
+ * A reader of Mecari, for load's `reader`. Its model is fetched from `base` (in <base>/mecari-web/) or `hub`, checked
+ * against files.mjs, and kept in Cache Storage unless `cache` is false; `progress` gets the fraction received. The
+ * reader also has analyze(sentence), Mecari's tokens, and reading(sentence), the kana that read_layer1 makes layer 1 of.
+ */
+export async function loadMecari({ base, hub = HUB, cache, progress } = {}) {
+  const where = base ? `${trimmed(base)}/mecari-web/${files.model.file}`
+                     : `${trimmed(hub)}/${files.repository}/resolve/${files.revision}/${files.model.file}`;
+  const [start, binary, model] = await Promise.all([
+    wrapper(),
+    fetchBytes(new URL(`./google/${files.wasm.file}`, import.meta.url)),
+    fetchChecked(where, files.model, { cache, progress }),
+  ]);
   const wasm = await new Promise((resolve, reject) => {
     start({
       // The build takes no wasmBinary, and would fetch the .wasm file from beside the script.

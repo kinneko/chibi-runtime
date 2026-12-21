@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { repositoryFile } from "../js/fetch.mjs";
+import { fetchChecked, repositoryFile } from "../js/fetch.mjs";
 
 const original = Uint8Array.of(1, 2, 3);
 const changed = Uint8Array.of(1, 2, 4);
@@ -69,4 +69,10 @@ test("a response exceeding the declared file size is cancelled before it finishe
   await assert.rejects(load());
   assert.equal(cancelled, true);
   assert.equal(cache.size, 0);
+});
+
+test("fetchChecked refuses bytes other than the ones its size and SHA-256 name", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response(changed));
+  const want = { size: original.length, sha256: createHash("sha256").update(original).digest("hex") };
+  await assert.rejects(fetchChecked("https://example.invalid/file.bin", want, { cache: false }), /SHA-256/);
 });

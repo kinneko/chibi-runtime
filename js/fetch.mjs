@@ -97,6 +97,18 @@ export async function fetchModel(name, { url, base, hub, revision, progress, cac
   return checked(where, file, file.file, { progress, cache });
 }
 
+/**
+ * The bytes at `url`, checked against `want`, {size, sha256}, as a catalog name's file is: for a file of another
+ * package's, which names its own files.
+ */
+export async function fetchChecked(url, want, { progress, cache } = {}) {
+  if (!Number.isInteger(want?.size) || !/^[0-9a-f]{64}$/.test(want?.sha256 ?? "")) {
+    throw new TypeError("fetchChecked needs the file's size and SHA-256: { size, sha256 }");
+  }
+  const where = String(url);
+  return checked(where, { size: want.size, sha256: want.sha256 }, where, { progress, cache });
+}
+
 /** The text of a catalog name's file, such as "chibi-yomi:words". */
 export async function fetchText(name, options) {
   return new TextDecoder().decode(await fetchModel(name, options));

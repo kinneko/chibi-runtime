@@ -23,19 +23,6 @@ const MODELS = [
   { name: "chibi-tts", crate: "tts", repository: "simulacra-inc/chibi-tts", type: "int4", types: ["int8", "int4"] },
   { name: "chibi-yomi", crate: "yomi", repository: "simulacra-inc/chibi-yomi", type: "int4", types: ["int8", "int4"], words: true },
   { name: "chibi-llm", crate: "llm", repository: "simulacra-inc/chibi-llm", type: "int8", types: ["int8", "int4"] },
-  // Google's Mecari, which nothing here converts: the build of its demo page and one model, as the repository's README
-  // says where each is from. A newer build is uploaded there and its sizes and hashes written here, then pinned.
-  {
-    name: "mecari-web", repository: "simulacra-inc/mecari-web", type: "model",
-    files: [
-      { type: "script", file: "mecari_wasm_wrapper.js", size: 122851,
-        sha256: "fbe89a8e06d1f5d9e489d2cc743d406f877d68fb1ed5dcecf58fca666ed03bc9" },
-      { type: "wasm", file: "mecari_wasm_wrapper.wasm", size: 3898491,
-        sha256: "69c14d61eba02209a4a400afef22d891a5647f79cde2496fe0b2b48e3bcadc1e" },
-      { type: "model", file: "models/mecari_prons_pitch.bin.xz", size: 25312888,
-        sha256: "661a8400f6e15a846ba435a8cb00023c32d87fa724ef3b0850cb06c93bcef3d8" },
-    ],
-  },
 ];
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -56,11 +43,6 @@ export default ${JSON.stringify(catalog, null, 2)};
 function entry(catalog, model) {
   const old = catalog.models.find((m) => m.name === model.name);
   const kept = { name: model.name, crate: model.crate, repository: model.repository, type: model.type, revision: old?.revision ?? null };
-  if (model.files) {
-    // The revision an earlier run pinned was checked with the files it had then.
-    const same = model.files.every((f) => old?.files.some((o) => o.file === f.file && o.size === f.size && o.sha256 === f.sha256));
-    return { ...kept, revision: same ? kept.revision : null, files: model.files };
-  }
   const files = model.types.map((type) => ({ type, file: `chibi-runtime/${model.name}-${type}.gguf` }));
   if (model.words) files.push({ type: "words", file: "words.tsv" });
   return { ...kept, files: files.map((f) => ({ ...f, ...(old?.files.find((o) => o.file === f.file) ?? {}), ...f })) };
@@ -70,7 +52,7 @@ function stage(dir, pairs) {
   const checkpoints = Object.fromEntries(pairs.map((p) => p.split("=")));
   const catalog = { models: MODELS.map((m) => entry(read(), m)) };
   for (const model of MODELS) {
-    const checkpoint = model.crate && checkpoints[model.crate];
+    const checkpoint = checkpoints[model.crate];
     if (!checkpoint) continue;
     const e = catalog.models.find((m) => m.name === model.name);
     const folder = join(resolve(dir), model.name, "chibi-runtime");
