@@ -76,6 +76,8 @@ of GGUF, wasm or the browser belongs in a model repository.
   npm publish chibi-runtime-<version>.tgz        # the tarball that was tried, not a new build
   ```
 
+- The package's `dist/` is what `node tools/build.mjs` gives at its tag, with the Rust of `rust-toolchain.toml` and the
+  wasm-bindgen of `Cargo.toml`, so that anyone can rebuild it and compare. A newer Rust is a commit of its own.
 - `stage` converts the pinned checkpoints (`convert.py --pinned`) and writes the files' sizes and hashes into
   `js/catalog.mjs`; `pin` refuses a file on Hugging Face that differs from them and writes each repository's revision.
   The package's version began at the models' 0.1.0 and goes on by itself: a release that adds to or changes the

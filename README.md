@@ -177,6 +177,15 @@ node tools/build.mjs        # dist/<model>/web/<simd|relaxed>/
 node tools/serve.mjs        # http://127.0.0.1:8800/, a page that tries the models
 ```
 
+`rust-toolchain.toml` names the Rust that built the published package, and `Cargo.toml` the wasm-bindgen. With them,
+the build of a release's tag gives the same bytes as its package on any path, from 0.3.0 on, which you can check:
+
+```sh
+git checkout v0.3.0 && node tools/build.mjs
+npm pack chibi-runtime@0.3.0 && tar xzf chibi-runtime-0.3.0.tgz
+diff -r dist package/dist   # prints nothing
+```
+
 The page lists the model files written in `models.local.json`, which stays out of Git:
 
 ```json

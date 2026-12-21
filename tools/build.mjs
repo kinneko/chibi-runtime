@@ -12,7 +12,12 @@ const BUILDS = { simd: "+simd128", relaxed: "+simd128,+relaxed-simd" };
 
 // Panic messages carry source paths; without this the files of crates under ~/.cargo name the builder's home folder.
 const CARGO = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
-const REMAP = `--remap-path-prefix=${CARGO}=/cargo --remap-path-prefix=${ROOT.replace(/\/$/, "")}=/chibi-runtime`;
+// The standard library's files are named /rustc/<commit>/..., but rustc names those of the rust-src component where it
+// is installed, and so the builder's home folder again.
+const rustc = (...args) => execFileSync("rustc", args, { cwd: ROOT, encoding: "utf8" }).trim();
+const commit = rustc("-vV").match(/^commit-hash: (\w+)$/m)[1];
+const REMAP = `--remap-path-prefix=${CARGO}=/cargo --remap-path-prefix=${ROOT.replace(/\/$/, "")}=/chibi-runtime ` +
+  `--remap-path-prefix=${rustc("--print", "sysroot")}/lib/rustlib/src/rust=/rustc/${commit}`;
 
 const manifest = (dir) => readFileSync(join(ROOT, "crates", dir, "Cargo.toml"), "utf8");
 const packageOf = (dir) => manifest(dir).match(/^name = "(.+)"/m)[1];

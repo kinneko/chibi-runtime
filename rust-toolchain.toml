@@ -1,0 +1,5 @@
+# The Rust that builds the published .wasm files. With it and the wasm-bindgen that Cargo.toml pins, node tools/build.mjs
+# gives the same bytes as the package of the same commit.
+[toolchain]
+channel = "1.95.0"
+targets = ["wasm32-unknown-unknown"]
