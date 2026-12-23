@@ -45,6 +45,38 @@ unsafe fn block(x: &[f32], xs: usize, w: &[f32], stride: usize, column: usize, r
     }
 }
 
+#[cfg(target_arch = "aarch64")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn block(x: &[f32], xs: usize, w: &[f32], stride: usize, column: usize, r: usize, o: usize, inputs: usize, outputs: usize,
+                y: &mut [f32]) {
+    use core::arch::aarch64::*;
+    unsafe {
+        let yp = y.as_mut_ptr();
+        let mut acc = [[vdupq_n_f32(0.0); 4]; ROWS];
+        for (a, row) in acc.iter_mut().enumerate() {
+            for (v, lane) in row.iter_mut().enumerate() {
+                *lane = vld1q_f32(yp.add((r + a) * outputs + o + 4 * v));
+            }
+        }
+        let (xp, wp) = (x.as_ptr(), w.as_ptr());
+        for i in 0..inputs {
+            let at = wp.add(i * stride + column);
+            let ws = [vld1q_f32(at), vld1q_f32(at.add(4)), vld1q_f32(at.add(8)), vld1q_f32(at.add(12))];
+            for (a, row) in acc.iter_mut().enumerate() {
+                let xv = vdupq_n_f32(*xp.add((r + a) * xs + i));
+                for v in 0..4 {
+                    row[v] = vaddq_f32(row[v], vmulq_f32(xv, ws[v]));
+                }
+            }
+        }
+        for (a, row) in acc.iter().enumerate() {
+            for (v, lane) in row.iter().enumerate() {
+                vst1q_f32(yp.add((r + a) * outputs + o + 4 * v), *lane);
+            }
+        }
+    }
+}
+
 /// y[rows, o..o + width] += x[rows, inputs] · w, where row r of x starts at `x[r * xs]` and the weight of input i for output
 /// o + j is `w[i * stride + column + j]`.
 #[allow(clippy::too_many_arguments)]
@@ -53,7 +85,7 @@ fn columns(x: &[f32], xs: usize, w: &[f32], stride: usize, column: usize, rows: 
     let mut r = 0;
     while r < rows {
         let block = (rows - r).min(ROWS);
-        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), target_arch = "aarch64"))]
         if block == ROWS && width == COLUMNS {
             assert!(w.len() >= (inputs - 1) * stride + column + COLUMNS);
             unsafe { self::block(x, xs, w, stride, column, r, o, inputs, outputs, y) };
@@ -158,13 +190,45 @@ fn transposed(lines: &[f32], span: usize, n: usize, tile: &mut [f32]) {
 /// each output still adds its inputs in input order.
 pub fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize) -> Vec<f32> {
     assert!(x.len() >= rows * inputs);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let threads = rayon::current_num_threads();
+        let tiles = outputs.div_ceil(COLUMNS);
+        if threads > 1 && tiles >= 2 && rows * inputs * outputs >= PARALLEL_MACS {
+            use rayon::prelude::*;
+            let parts = threads.min(tiles);
+            let bounds: Vec<(usize, usize)> = (0..parts)
+                .map(|p| ((tiles * p / parts * COLUMNS).min(outputs), (tiles * (p + 1) / parts * COLUMNS).min(outputs)))
+                .collect();
+            let pieces: Vec<Vec<f32>> = bounds.par_iter()
+                .map(|&(o0, o1)| linear_range(x, w, bias.map(|b| &b[o0..o1]), rows, inputs, o0, o1)).collect();
+            let mut y = vec![0f32; rows * outputs];
+            for ((o0, o1), piece) in bounds.iter().zip(&pieces) {
+                let width = o1 - o0;
+                for r in 0..rows {
+                    y[r * outputs + o0..r * outputs + o1].copy_from_slice(&piece[r * width..(r + 1) * width]);
+                }
+            }
+            return y;
+        }
+    }
+    linear_range(x, w, bias, rows, inputs, 0, outputs)
+}
+
+/// Multiply-adds below which `linear_rows` stays on one thread.
+#[cfg(not(target_arch = "wasm32"))]
+const PARALLEL_MACS: usize = 1 << 16;
+
+/// Outputs o0..o1 of `linear_rows`, as [rows, o1 - o0]; `bias` is already cut to o0..o1.
+fn linear_range(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, inputs: usize, o0: usize, o1: usize) -> Vec<f32> {
+    let outputs = o1 - o0;
     let mut y = repeated(bias, rows, outputs);
     let span = SPAN.min(inputs);
     let mut tile = vec![0f32; span * COLUMNS];
     let mut lines = vec![0f32; COLUMNS * span];
-    let mut o = 0;
-    while o < outputs {
-        let width = (outputs - o).min(COLUMNS);
+    let mut o = o0;
+    while o < o1 {
+        let width = (o1 - o).min(COLUMNS);
         let mut i0 = 0;
         while i0 < inputs {
             let n = (inputs - i0).min(span);
@@ -188,12 +252,64 @@ pub fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, in
                     }
                 }
             }
-            columns(&x[i0..], inputs, &tile, COLUMNS, 0, rows, n, outputs, o, width, &mut y);
+            columns(&x[i0..], inputs, &tile, COLUMNS, 0, rows, n, outputs, o - o0, width, &mut y);
             i0 += n;
         }
         o += COLUMNS;
     }
     y
+}
+
+/// x[rows, inputs] · wt[inputs, outputs] + bias, for weights kept transposed in float32 (no expansion per call). Each
+/// output adds its inputs in input order, as `linear_rows` does, so the result is bit-identical.
+pub fn linear_t(x: &[f32], wt: &[f32], bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize) -> Vec<f32> {
+    assert!(x.len() >= rows * inputs && wt.len() >= inputs * outputs);
+    let part = |o0: usize, o1: usize| {
+        let width = o1 - o0;
+        let mut y = repeated(bias.map(|b| &b[o0..o1]), rows, width);
+        let mut o = o0;
+        while o < o1 {
+            let w = (o1 - o).min(COLUMNS);
+            columns(x, inputs, wt, outputs, o, rows, inputs, width, o - o0, w, &mut y);
+            o += COLUMNS;
+        }
+        y
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let threads = rayon::current_num_threads();
+        let tiles = outputs.div_ceil(COLUMNS);
+        if threads > 1 && tiles >= 2 && rows * inputs * outputs >= PARALLEL_MACS {
+            use rayon::prelude::*;
+            let parts = threads.min(tiles);
+            let bounds: Vec<(usize, usize)> = (0..parts)
+                .map(|p| ((tiles * p / parts * COLUMNS).min(outputs), (tiles * (p + 1) / parts * COLUMNS).min(outputs)))
+                .collect();
+            let pieces: Vec<Vec<f32>> = bounds.par_iter().map(|&(o0, o1)| part(o0, o1)).collect();
+            let mut y = vec![0f32; rows * outputs];
+            for ((o0, o1), piece) in bounds.iter().zip(&pieces) {
+                let width = o1 - o0;
+                for r in 0..rows {
+                    y[r * outputs + o0..r * outputs + o1].copy_from_slice(&piece[r * width..(r + 1) * width]);
+                }
+            }
+            return y;
+        }
+    }
+    part(0, outputs)
+}
+
+/// The [outputs, inputs] matrix as float32 [inputs, outputs], kept until the process ends.
+pub fn transposed_f32(w: &Weights, inputs: usize, outputs: usize) -> &'static [f32] {
+    let mut row = vec![0f32; inputs];
+    let mut t = vec![0f32; inputs * outputs];
+    for o in 0..outputs {
+        w.values(o * inputs, inputs, &mut row);
+        for i in 0..inputs {
+            t[i * outputs + o] = row[i];
+        }
+    }
+    Box::leak(t.into_boxed_slice())
 }
 
 /// Row `row` of a [rows, width] matrix.
