@@ -45,6 +45,39 @@ unsafe fn block(x: &[f32], xs: usize, w: &[f32], stride: usize, column: usize, r
     }
 }
 
+#[cfg(target_arch = "aarch64")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn block(x: &[f32], xs: usize, w: &[f32], stride: usize, column: usize, r: usize, o: usize, inputs: usize, outputs: usize,
+                y: &mut [f32]) {
+    use core::arch::aarch64::*;
+    unsafe {
+        let yp = y.as_mut_ptr();
+        let mut acc = [[vdupq_n_f32(0.0); 4]; ROWS];
+        for (a, row) in acc.iter_mut().enumerate() {
+            for (v, lane) in row.iter_mut().enumerate() {
+                *lane = vld1q_f32(yp.add((r + a) * outputs + o + 4 * v));
+            }
+        }
+        let (xp, wp) = (x.as_ptr(), w.as_ptr());
+        for i in 0..inputs {
+            let at = wp.add(i * stride + column);
+            let ws = [vld1q_f32(at), vld1q_f32(at.add(4)), vld1q_f32(at.add(8)), vld1q_f32(at.add(12))];
+            for (a, row) in acc.iter_mut().enumerate() {
+                let xv = vdupq_n_f32(*xp.add((r + a) * xs + i));
+                for v in 0..4 {
+                    // A multiply then an add, not vfmaq_f32: a fused one rounds once and would change the outputs.
+                    row[v] = vaddq_f32(row[v], vmulq_f32(xv, ws[v]));
+                }
+            }
+        }
+        for (a, row) in acc.iter().enumerate() {
+            for (v, lane) in row.iter().enumerate() {
+                vst1q_f32(yp.add((r + a) * outputs + o + 4 * v), *lane);
+            }
+        }
+    }
+}
+
 /// y[rows, o..o + width] += x[rows, inputs] · w, where row r of x starts at `x[r * xs]` and the weight of input i for output
 /// o + j is `w[i * stride + column + j]`.
 #[allow(clippy::too_many_arguments)]
@@ -53,7 +86,7 @@ fn columns(x: &[f32], xs: usize, w: &[f32], stride: usize, column: usize, rows: 
     let mut r = 0;
     while r < rows {
         let block = (rows - r).min(ROWS);
-        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), target_arch = "aarch64"))]
         if block == ROWS && width == COLUMNS {
             assert!(w.len() >= (inputs - 1) * stride + column + COLUMNS);
             unsafe { self::block(x, xs, w, stride, column, r, o, inputs, outputs, y) };
@@ -158,6 +191,10 @@ fn transposed(lines: &[f32], span: usize, n: usize, tile: &mut [f32]) {
 /// each output still adds its inputs in input order.
 pub fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize) -> Vec<f32> {
     assert!(x.len() >= rows * inputs);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(y) = parallel::linear_rows(x, w, bias, rows, inputs, outputs) {
+        return y;
+    }
     let mut y = repeated(bias, rows, outputs);
     let span = SPAN.min(inputs);
     let mut tile = vec![0f32; span * COLUMNS];
@@ -194,6 +231,67 @@ pub fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, in
         o += COLUMNS;
     }
     y
+}
+
+/// Native builds only: `linear_rows` with its outputs split over the rayon pool it is called in. Each part is
+/// `linear_rows` itself on the part's rows of w, so every output adds the same values in the same order and the result is
+/// bit-identical to one thread's, whatever the number of threads.
+#[cfg(not(target_arch = "wasm32"))]
+mod parallel {
+    use super::{COLUMNS, Weights};
+    use crate::weights::BLOCK;
+    use std::cell::Cell;
+
+    /// Multiply-adds below which a product stays on one thread, where handing the parts out would cost more than it
+    /// saves. Not tuned.
+    const MIN_MACS: usize = 1 << 16;
+
+    thread_local! {
+        /// Set while a part runs, so that the part is not split again.
+        static IN_PART: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Values start..start + count of w (row-major), or None where they do not begin and end on a block boundary.
+    fn part_of<'a>(w: &Weights<'a>, start: usize, count: usize) -> Option<Weights<'a>> {
+        let blocks = |bytes: usize| (start.is_multiple_of(BLOCK) && count.is_multiple_of(BLOCK)).then(|| (bytes * start / BLOCK, bytes * (start + count) / BLOCK));
+        Some(match *w {
+            Weights::F32(d) => Weights::F32(&d[start..start + count]),
+            Weights::F16(r) => Weights::F16(&r[2 * start..2 * (start + count)]),
+            Weights::Q8(r) => blocks(34).map(|(a, b)| Weights::Q8(&r[a..b]))?,
+            Weights::Q4(r) => blocks(20).map(|(a, b)| Weights::Q4(&r[a..b]))?,
+        })
+    }
+
+    /// None where the product stays on one thread.
+    pub(super) fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize)
+                              -> Option<Vec<f32>> {
+        let threads = rayon::current_num_threads();
+        let tiles = outputs.div_ceil(COLUMNS);
+        if threads < 2 || tiles < 2 || rows * inputs * outputs < MIN_MACS || IN_PART.get() {
+            return None;
+        }
+        let parts = threads.min(tiles);
+        let mut pieces = Vec::with_capacity(parts);
+        for p in 0..parts {
+            let (o0, o1) = ((tiles * p / parts * COLUMNS).min(outputs), (tiles * (p + 1) / parts * COLUMNS).min(outputs));
+            pieces.push((o0, o1, part_of(w, o0 * inputs, (o1 - o0) * inputs)?));
+        }
+        use rayon::prelude::*;
+        let ys: Vec<Vec<f32>> = pieces.par_iter().map(|(o0, o1, part)| {
+            IN_PART.set(true);
+            let y = super::linear_rows(x, part, bias.map(|b| &b[*o0..*o1]), rows, inputs, o1 - o0);
+            IN_PART.set(false);
+            y
+        }).collect();
+        let mut y = vec![0f32; rows * outputs];
+        for ((o0, o1, _), piece) in pieces.iter().zip(&ys) {
+            let width = o1 - o0;
+            for r in 0..rows {
+                y[r * outputs + o0..r * outputs + o1].copy_from_slice(&piece[r * width..(r + 1) * width]);
+            }
+        }
+        Some(y)
+    }
 }
 
 /// Row `row` of a [rows, width] matrix.
