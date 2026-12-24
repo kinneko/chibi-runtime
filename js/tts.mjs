@@ -30,6 +30,15 @@ function checked(layer) {
   return layer;
 }
 
+// The frames that a `durations` function gave, for the runtime, where a wrong value would become 0 or another number.
+function framesOf(given, count) {
+  if (!Array.isArray(given) && !ArrayBuffer.isView(given)) throw new Error("durations returns the frames of each symbol, an array");
+  if (given.length !== count) throw new Error(`durations returns the frames of each symbol: ${count}, not ${given.length}`);
+  const wrong = given.findIndex((value) => !Number.isInteger(value) || value < 0 || value > 0xffffffff);
+  if (wrong >= 0) throw new Error(`durations returns whole numbers of frames from 0; it gave ${given[wrong]} for symbol ${wrong}`);
+  return Uint32Array.from(given);
+}
+
 export class Speaker {
   /**
    * `synthesizer` is chibi-tts's Synthesizer. `reader` reads a sentence: chibi-yomi's Reader with its dictionary set,
@@ -44,11 +53,14 @@ export class Speaker {
     this.sampleRate = synthesizer.sample_rate();
     this.maxTokens = synthesizer.max_tokens();
     this.pitchValues = synthesizer.pitch_values();
-    this.frontend = symbolReader(synthesizer.symbols());
+    this.symbols = synthesizer.symbols();
+    this.frameMs = 1000 * synthesizer.hop() / this.sampleRate;
+    this.frontend = symbolReader(this.symbols);
   }
 
   /**
-   * A sentence's utterances, {ids, stress, text}: one, or more where it is longer than the reader or the model takes.
+   * A sentence's utterances, {sentence, ids, stress, text}: one, or more where it is longer than the reader or the model
+   * takes, each with its own piece as `sentence`.
    * `words` are the readings of words for this sentence alone, [[word, reading], ...].
    */
   utterances(sentence, { words = [] } = {}) {
@@ -59,7 +71,7 @@ export class Speaker {
     const result = layer.symbols.length ? this.frontend.fromLayer1(checked(layer).symbols, layer.pitch, this.pitchValues) : null;
     if (!result) return [];
     if (result.ids.length <= this.maxTokens - 12) {
-      return [{ ids: result.ids, stress: result.stress, text: result.symbols.map((s, i) => s + PITCH[result.stress[i]]).join(" ") }];
+      return [{ sentence, ids: result.ids, stress: result.stress, text: result.symbols.map((s, i) => s + PITCH[result.stress[i]]).join(" ") }];
     }
     return this.#pieces(sentence, words);
   }
@@ -78,12 +90,18 @@ export class Speaker {
     return parts.flatMap((part) => this.utterances(part, { words }));
   }
 
-  /** The samples of one utterance. `voice` is a name of `voices` or its index. */
-  synthesize(utterance, { voice = 0, speed = 1 } = {}) {
+  /**
+   * The samples of one utterance. `voice` is a name of `voices` or its index. `durations({sentence, symbols, frames})`
+   * is given the frames the model chose for each symbol, at `speed`, and returns those to speak with.
+   */
+  synthesize(utterance, { voice = 0, speed = 1, durations } = {}) {
     const index = typeof voice === "number" ? voice : this.voices.indexOf(voice);
     if (index < 0 || index >= this.voices.length) throw new Error(`no voice ${voice}; the voices are ${this.voices.join(", ")}`);
+    const timing = durations && ((frames) => framesOf(durations({
+      sentence: utterance.sentence, symbols: Array.from(utterance.ids, (id) => this.symbols[id]), frames: Array.from(frames),
+    }), frames.length));
     return this.synthesizer.synthesize(Uint32Array.from(utterance.ids), Uint32Array.from(utterance.stress), index, speed, 0, 1, 0,
-                                       new Float32Array(0), new Float32Array(0));
+                                       new Float32Array(0), new Float32Array(0), timing);
   }
 
   /**

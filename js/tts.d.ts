@@ -2,8 +2,21 @@ import type { FetchOptions, Model } from "./index.js";
 import type * as Tts from "../dist/tts/web/simd/chibi_tts.js";
 import type { Reader } from "../dist/yomi/web/simd/chibi_yomi.js";
 
-export interface Utterance { ids: number[]; stress: number[]; text: string }
-export interface SpeakOptions { voice?: string | number; speed?: number }
+/** `sentence` is the text it speaks: a sentence, or a piece of one that is too long. */
+export interface Utterance { sentence: string; ids: number[]; stress: number[]; text: string }
+/** What the model chose for an utterance: `frames` has the length of each of `symbols` in frames of the Speaker's `frameMs`. */
+export interface Timing { sentence: string; symbols: string[]; frames: number[] }
+export interface SpeakOptions {
+  voice?: string | number;
+  speed?: number;
+  /**
+   * Changes how long each symbol is spoken. It is called for every utterance, with the frames at `speed`, and returns as many
+   * whole numbers. The symbols are those of `Layer1` with devoiced vowels as A I U E O; <bos> and <eos> are the silence
+   * around the utterance. A symbol of 0 frames is not spoken, which is what the model gives <sp> and _ where it makes no
+   * pause. An Error for anything else, and what it throws is thrown. It must not call the Speaker.
+   */
+  durations?: (timing: Timing) => ArrayLike<number>;
+}
 
 /**
  * Words with their readings, in katakana with ー for a long vowel. ' comes after the mora the pitch falls after, as in
@@ -44,6 +57,8 @@ export declare class Speaker<R extends SentenceReader = Reader> {
   readonly reader: R;
   readonly voices: string[];
   readonly sampleRate: number;
+  /** The milliseconds of a frame, which `durations` counts in. */
+  readonly frameMs: number;
   /** A sentence's utterances: one, or more where it is longer than the reader or the model takes. */
   utterances(sentence: string, options?: WordOptions): Utterance[];
   /** The samples of one utterance. */

@@ -20,7 +20,7 @@ test("a reading in hiragana is the one in katakana", () => {
 const SYMBOLS = ["<pad>", "<bos>", "<eos>", "<sp>", "<unk>", "_", "?", "!", "a", "i", "u", "e", "o", "A", "I", "U", "E", "O",
                  "k", "g", "s", "z", "t", "d", "n", "h", "b", "p", "m", "y", "r", "w", "f", "j", "v", "N", "cl", "sh", "ch", "ts",
                  "ky", "gy", "hy", "by", "py", "my", "ny", "ry", "fy", "ty", "dy", "kw", "gw"];
-const synthesizer = { voices: () => ["a"], sample_rate: () => 24000, max_tokens: () => 256, pitch_values: () => 4, symbols: () => SYMBOLS };
+const synthesizer = { voices: () => ["a"], sample_rate: () => 24000, hop: () => 240, max_tokens: () => 256, pitch_values: () => 4, symbols: () => SYMBOLS };
 const speaker = (read) => new Speaker(synthesizer, { read_layer1: read });
 
 test("a Speaker speaks the reading of a reader that is not chibi-yomi", () => {

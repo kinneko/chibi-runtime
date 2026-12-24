@@ -132,6 +132,25 @@ speaks. A word that cannot be used throws before any audio is made; `word_error`
 const words = written.filter(([word, reading]) => !speaker.reader.word_error(word, reading));
 ```
 
+## Timing
+
+`speed` changes a whole text. `durations` changes single sounds: it gets the symbols of each utterance with the frames that
+chibi-tts chose for them, and returns the frames to speak with. A laugh that sounds read out, for one, gets closer to a
+laugh when it is shorter:
+
+```js
+speaker.speak("えへへ、ほめられちゃった。", {
+  durations({ symbols, frames }) {                 // <bos> e h e h e _ h o m e ... _ <eos>, a number of frames for each
+    const pause = symbols.indexOf("_");
+    return frames.map((n, i) => (i > 0 && i < pause ? Math.round(n * 0.7) : n));
+  },
+});
+```
+
+A frame is `speaker.frameMs` long, 10.7 ms. What to shorten or lengthen, and by how much, depends on the voice, so it is
+left to the app, as are any tags such as `<laugh>` in an LLM's reply. `js/tts.d.ts` says what `durations` gets and may
+return.
+
 ## Your own model
 
 A model you trained or fine-tuned with chibi-asr, chibi-tts (`add-voice` too), chibi-yomi or chibi-llm runs the same

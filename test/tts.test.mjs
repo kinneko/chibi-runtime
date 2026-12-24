@@ -3,7 +3,14 @@ import test from "node:test";
 import { layer1, Speaker } from "../js/tts.mjs";
 
 const symbols = ["<pad>", "<bos>", "<eos>", "<sp>", "<unk>", "_", "?", "!", "a", "i", "u", "e", "o"];
-const synthesizer = { voices: () => ["one"], sample_rate: () => 24000, max_tokens: () => 100, pitch_values: () => 4, symbols: () => symbols };
+const synthesizer = {
+  voices: () => ["one"], sample_rate: () => 24000, hop: () => 240, max_tokens: () => 100, pitch_values: () => 4, symbols: () => symbols,
+  // Five frames a symbol, and a sample a frame with the symbol's id.
+  synthesize: (ids, stress, voice, speed, shift, range, seed, noise, white, timing) => {
+    const frames = new Uint32Array(ids.length).fill(5);
+    return Float32Array.from([...(timing ? timing(frames) : frames)].flatMap((count, i) => Array(count).fill(ids[i] / 100)));
+  },
+};
 
 // A reader of at most `most` characters, which reads every character as ア.
 const speaker = (most) => new Speaker(synthesizer, {
@@ -34,4 +41,20 @@ test("words given with a text reach the reader with every piece of it, and are a
   assert.deepEqual(seen, [words, words, words]);
   assert.throws(() => speaker(6).utterances("あ", { words }), /takes no words/);
   assert.deepEqual(vowels(speaker(6).utterances("あ", { words: [] })), [1]);
+});
+
+test("durations gets each utterance's symbols with their frames, and its answer is what is spoken", () => {
+  const seen = [];
+  const { audio } = speaker(6).speak("ああ。あ。", { durations: ({ sentence, symbols, frames }) => {
+    seen.push([sentence, symbols.length === frames.length]);
+    return frames.map((count, i) => (symbols[i] === "a" ? count - 3 : 0));
+  } });
+  assert.deepEqual(seen, [["ああ。", true], ["あ。", true]]);
+  assert.deepEqual([...audio], Array(10).fill(Math.fround(symbols.indexOf("a") / 100)));
+});
+
+test("an answer of durations that is not whole frames for each symbol is an error, not other sounds", () => {
+  const wrong = [() => undefined, ({ frames }) => frames.slice(1), ({ frames }) => frames.map((n) => n * 0.5),
+                 ({ frames }) => frames.map((n) => -n), ({ frames }) => frames.map(() => NaN)];
+  for (const durations of wrong) assert.throws(() => speaker(6).speak("あ。", { durations }), /durations returns/);
 });
