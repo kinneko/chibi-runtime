@@ -136,16 +136,18 @@ const words = written.filter(([word, reading]) => !speaker.reader.word_error(wor
 
 `speed` changes a whole text. `durations` changes single sounds: it gets the symbols of each utterance with the frames that
 chibi-tts chose for them, and returns the frames to speak with. A laugh that sounds read out, for one, gets closer to a
-laugh when it is shorter:
+laugh when its beats are even:
 
 ```js
-speaker.speak("えへへ、ほめられちゃった。", {
-  durations({ symbols, frames }) {                 // <bos> e h e h e _ h o m e ... _ <eos>, a number of frames for each
+speaker.speak("あはは、それはいいですね。", {
+  durations({ symbols, frames }) {                 // <bos> a h a h a _ s o r e ... _ <eos>, a number of frames for each
     const pause = symbols.indexOf("_");
-    return frames.map((n, i) => (i > 0 && i < pause ? Math.round(n * 0.7) : n));
+    return frames.map((n, i) => (i > 0 && i < pause ? (symbols[i] === "h" ? 4 : Math.min(n, 12)) : n));
   },
 });
 ```
+
+Shortening every sound alike can lose one: a consonant is often 2 frames long, and at 1 frame えへへ is heard as えへ.
 
 A frame is `speaker.frameMs` long, 10.7 ms. What to shorten or lengthen, and by how much, depends on the voice, so it is
 left to the app, as are any tags such as `<laugh>` in an LLM's reply. `js/tts.d.ts` says what `durations` gets and may
