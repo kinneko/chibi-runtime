@@ -21,8 +21,8 @@ async function wordsFor(model, { base, hub, revision, cache }) {
 
 /**
  * A Reader of `model` with the English word dictionary: "chibi-yomi" or "chibi-yomi:int8", a repository on the Hub laid
- * out as chibi-yomi's, or the file's bytes. `words` is the dictionary's text instead, or false for none; the other
- * options say where the files come from (`url` the model file only).
+ * out as chibi-yomi's, or the file's bytes. `words` is the dictionary's text instead, or false for none; the Reader's
+ * add_dictionary and add_word add to it. The other options say where the files come from (`url` the model file only).
  */
 export async function load(model = "chibi-yomi", { words, ...options } = {}) {
   const yomi = await runtime();

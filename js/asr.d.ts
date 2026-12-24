@@ -21,7 +21,10 @@ export interface Utterance {
   [key: string]: unknown;
 }
 
-/** What `JSON.parse` gives of a Listener's `push` or `finish`. */
+/**
+ * What `JSON.parse` gives of a Listener's `push` or `finish`. An utterance ends at a pause of the length given to
+ * `listen`, 0.6 s by default; past 10 s it ends at a pause of 0.2 s, and at 15 s without one.
+ */
 export interface Heard {
   /** The utterances that ended in this piece of the recording. */
   utterances: Utterance[];

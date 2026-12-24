@@ -1,6 +1,6 @@
 //! Compares the native build with the stages of chibi-yomi's Reader that reference/yomi/dump.py writes, on the prepared
 //! texts PyTorch read, and prints for each stage the largest difference and the largest value, and how many sentences
-//! give exactly PyTorch's prepared text, ids, kana, tokens, long morae and layer 1, with the first that do not.
+//! give exactly PyTorch's prepared text and spans of words, ids, kana, tokens, long morae and layer 1, with the first that do not.
 //!
 //!   cargo run --release -p chibi-yomi --example check-yomi -- <model.gguf> <dump folder>
 //!
@@ -12,7 +12,7 @@ use std::path::Path;
 use chibi_core::npy;
 use chibi_yomi::layer1::layer1;
 use chibi_yomi::model::Model;
-use chibi_yomi::words::Words;
+use chibi_yomi::words::{Span, Words};
 use serde_json::Value;
 
 /// How many examples of each disagreement are printed.
@@ -103,7 +103,7 @@ fn main() {
     let mut words = Words::default();
     if let Some(name) = meta["words"]["file"].as_str() {
         let tsv = std::fs::read_to_string(folder.join(name)).expect("read the dictionary");
-        words.load(&tsv).expect("load the dictionary");
+        words = Words::parse(&tsv).expect("load the dictionary");
     }
     let array = |name: &str| npy::read(&folder.join(format!("{name}.npy"))).unwrap_or_else(|e| panic!("{e}"));
     let (char_offsets, mora_offsets) = (array("char_offsets").usizes(), array("mora_offsets").usizes());
@@ -118,10 +118,18 @@ fn main() {
     let mut accent = <[Diff; 3]>::default();
     for (i, s) in sentences.iter().enumerate() {
         let text = s["prepared"].as_str().unwrap();
-        let substituted = words.substitute(s["normalized"].as_str().unwrap());
-        prepared.add(substituted == text, text, || (text.to_string(), substituted.clone()));
+        let mut given = Words::default();
+        for pair in s["words"].as_array().unwrap() {
+            given.add(pair[0].as_str().unwrap(), pair[1].as_str().unwrap()).expect("a word given with a sentence");
+        }
+        let spans: Vec<Span> = s["spans"].as_array().unwrap().iter().map(|v| {
+            let int = |i: usize| v[i].as_u64().map(|n| n as usize);
+            Span { start: int(0).unwrap(), end: int(1).unwrap(), kana: v[2].as_str().unwrap().into(), accent: int(3) }
+        }).collect();
+        let found = words.find(s["normalized"].as_str().unwrap(), &given);
+        prepared.add(found.0 == text && found.1 == spans, text, || (format!("{text} {spans:?}"), format!("{} {:?}", found.0, found.1)));
         let refused = s["error"]["in"] == "char_ids";
-        let st = match model.stages(text) {
+        let st = match model.stages(text, &spans) {
             Ok(st) if !refused => st,
             result => {
                 let same = refused && result.is_err();
@@ -169,7 +177,7 @@ fn main() {
         }
     }
 
-    println!("{}: {} sentences, {} English words", args[1], sentences.len(), meta["words"]["count"]);
+    println!("{}: {} sentences, {} words in the dictionary", args[1], sentences.len(), meta["words"]["count"]);
     println!("{:<10} {:>12} {:>12} {:>10}", "stage", "max |diff|", "max |value|", "values");
     for (name, diff) in [("encoded", &x), ("log_probs", &logits), ("fall", &accent[0]), ("boundary", &accent[1]),
                          ("long", &accent[2])] {

@@ -3,12 +3,13 @@
 //! 1. A character Transformer (norm_first, ReLU) gives each character a vector.
 //! 2. The reading head spreads each character over K slots, runs a slot Transformer and an output layer, and reads the
 //!    kana greedily as CTC does.
-//! 3. The kana are split into morae (text.py's split_moras), and the accent head, a Transformer decoder over the morae
+//! 3. The kana of words whose readings are given take the place of those read for their characters (words.py's
+//!    take_kana). The kana are split into morae, and the accent head, a Transformer decoder over the morae
 //!    that attends to the characters, gives each mora whether the pitch falls after it, the boundary after it and whether
 //!    it is long.
-//! 4. The readings are put together as text.py's assemble does: no mark for a flat phrase, a final ' for a fall after
+//! 4. The given accents take the place of the accent head's (take_accents), and the readings are put together as text.py's assemble does: no mark for a flat phrase, a final ' for a fall after
 //!    the phrase's last mora.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chibi_core::gguf::{Gguf, Tensor, shape_text};
 use chibi_core::integer::Matrix;
@@ -18,9 +19,9 @@ use chibi_core::weights::Weights;
 
 use crate::layout;
 use crate::ops::softmax;
+use crate::words::{Answers, Span, split_moras, take_kana};
 
 const MARKS: [char; 4] = ['\'', '/', '_', '？'];
-const SMALL: &str = "ァィゥェォャュョヮ";
 
 pub struct Output {
     /// The readings with their marks: ' after a mora the pitch falls after, / and _ between phrases.
@@ -40,8 +41,11 @@ pub struct Stages {
     pub encoded: Vec<f32>,
     /// The reading head's logits [t·k, tokens], before the log-softmax.
     pub logits: Vec<f32>,
-    /// The kana the greedy CTC reads, without marks.
+    /// The kana the greedy CTC reads, without marks, with those of the spans put in, and the bytes of it that each span's
+    /// are, with its accent.
     pub reading: String,
+    pub places: Vec<(usize, usize)>,
+    pub accents: Vec<Option<usize>>,
     pub moras: Vec<String>,
     pub mora_ids: Vec<usize>,
     /// The accent head's logits for each mora: whether the pitch falls after it [u, 2], the boundary after it
@@ -267,9 +271,9 @@ pub struct Model<'a> {
     tokens: Vec<String>,
     moras: HashMap<String, usize>,
     unknown_mora: usize,
-    /// The morae of two kana.
-    two: HashSet<String>,
     boundaries: Vec<String>,
+    /// The index in `boundaries` of the one between accent phrases.
+    phrase: usize,
 }
 
 impl<'a> Model<'a> {
@@ -313,8 +317,8 @@ impl<'a> Model<'a> {
                 .collect(),
             tokens,
             unknown_mora: index(&moras, "<unk>", "morae")?,
-            two: moras.iter().filter(|m| m.chars().count() == 2).cloned().collect(),
             moras: moras.into_iter().enumerate().map(|(i, m)| (m, i)).collect(),
+            phrase: index(&boundaries, "/", "boundaries")?,
             boundaries,
             d,
             k,
@@ -323,50 +327,36 @@ impl<'a> Model<'a> {
         })
     }
 
-    fn split_moras(&self, kana: &str) -> Vec<String> {
-        let chars: Vec<char> = kana.chars().collect();
-        let mut out = Vec::new();
-        let mut i = 0;
-        while i < chars.len() {
-            if i + 1 < chars.len() && SMALL.contains(chars[i + 1]) {
-                let pair: String = chars[i..i + 2].iter().collect();
-                if self.two.contains(&pair) {
-                    out.push(pair);
-                    i += 2;
-                    continue;
-                }
-            }
-            out.push(chars[i].to_string());
-            i += 1;
-        }
-        out
-    }
-
-    /// The readings of a sentence in NFKC; an error for a sentence or reading longer than the model's positions.
-    pub fn read(&self, text: &str) -> Result<Output, String> {
-        self.stages(text).map(|s| self.output(s))
+    /// The readings of a text in NFKC, with those of `spans` as they are given; an error for a text or reading longer than
+    /// the model's positions.
+    pub fn read(&self, text: &str, spans: &[Span]) -> Result<Output, String> {
+        self.stages(text, spans).map(|s| self.output(s))
     }
 
     /// The readings put together from the stages, as text.py's assemble does.
     pub fn output(&self, s: Stages) -> Output {
         let (u, n_bound) = (s.moras.len(), self.boundary.outputs);
-        let long = (0..u).map(|j| argmax(&s.long[j * 2..j * 2 + 2]) == 1).collect();
+        let mut answers = Answers {
+            falls: s.fall.chunks_exact(2).map(|row| argmax(row) == 1).collect(),
+            bounds: s.boundary.chunks_exact(n_bound).map(argmax).collect(),
+            long: s.long.chunks_exact(2).map(|row| argmax(row) == 1).collect(),
+        };
+        answers.take_accents(&s.moras, &s.places, &s.accents, self.phrase);
         let mut tokens = String::new();
         for (j, mora) in s.moras.iter().enumerate() {
             tokens.push_str(mora);
-            if argmax(&s.fall[j * 2..j * 2 + 2]) == 1 {
+            if answers.falls[j] {
                 tokens.push('\'');
             }
-            let b = argmax(&s.boundary[j * n_bound..(j + 1) * n_bound]);
-            if j + 1 < u && b > 0 {
-                tokens.push_str(&self.boundaries[b]);
+            if j + 1 < u {
+                tokens.push_str(&self.boundaries[answers.bounds[j]]);
             }
         }
-        Output { tokens, reading: s.reading, long }
+        Output { tokens, reading: s.reading, long: answers.long }
     }
 
     /// What `read` computes before it puts the readings together.
-    pub fn stages(&self, text: &str) -> Result<Stages, String> {
+    pub fn stages(&self, text: &str, spans: &[Span]) -> Result<Stages, String> {
         let d = self.d;
         let chars: Vec<usize> = text.chars().map(|c| *self.chars.get(&c).unwrap_or(&self.unknown_char)).collect();
         let t = chars.len();
@@ -391,15 +381,16 @@ impl<'a> Model<'a> {
             layer.apply(&mut x, t, None);
         }
         let logits = self.kana_logits(&x, t);
-        let reading = self.ctc(&logits);
-        let moras = self.split_moras(&reading);
+        let (reading, places) = take_kana(&self.ctc(&logits), spans);
+        let accents = spans.iter().map(|s| s.accent).collect();
+        let moras = split_moras(&reading);
         let u = moras.len();
         if u > self.max_moras {
             return Err(format!("a reading of {u} morae is longer than the model's {}", self.max_moras));
         }
         let mora_ids: Vec<usize> = moras.iter().map(|m| *self.moras.get(m).unwrap_or(&self.unknown_mora)).collect();
         let (fall, boundary, long) = if u == 0 { Default::default() } else { self.accent(&mora_ids, &x, t) };
-        Ok(Stages { chars, encoded: x, logits, reading, moras, mora_ids, fall, boundary, long })
+        Ok(Stages { chars, encoded: x, logits, reading, places, accents, moras, mora_ids, fall, boundary, long })
     }
 
     /// The accent head's logits of falls, boundaries and long morae for the morae `ids`, attending to the characters'
@@ -438,18 +429,18 @@ impl<'a> Model<'a> {
         self.out.apply(&y, t * k)
     }
 
-    /// The kana of the likeliest token of each slot, without repeats, blanks and marks.
-    fn ctc(&self, logits: &[f32]) -> String {
-        let mut reading = String::new();
+    /// The kana of the likeliest token of each slot, without repeats, blanks and marks, each with the index of the
+    /// character its first slot is of.
+    fn ctc(&self, logits: &[f32]) -> Vec<(&str, usize)> {
+        let mut kana = Vec::new();
         let mut previous = 0;
-        for slot in logits.chunks_exact(self.tokens.len()) {
+        for (at, slot) in logits.chunks_exact(self.tokens.len()).enumerate() {
             let best = argmax(slot);
-            if best != previous && best != 0 {
-                reading.push_str(&self.tokens[best]);
+            if best != previous && best != 0 && !self.tokens[best].contains(MARKS) {
+                kana.push((self.tokens[best].as_str(), at / self.k));
             }
             previous = best;
         }
-        reading.retain(|c| !MARKS.contains(&c));
-        reading
+        kana
     }
 }

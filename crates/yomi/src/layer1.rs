@@ -35,7 +35,7 @@ fn one(c: char) -> Option<&'static str> {
     })
 }
 
-fn two(pair: &str) -> Option<String> {
+pub(crate) fn two(pair: &str) -> Option<String> {
     let mut it = pair.chars();
     let (head, small) = (it.next()?, it.next()?);
     let consonant = match head {
