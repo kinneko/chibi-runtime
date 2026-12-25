@@ -5,6 +5,7 @@ import type * as Yomi from "../dist/yomi/web/simd/chibi_yomi.js";
 export declare function runtime(): Promise<typeof Yomi>;
 /**
  * A Reader of `model`, "chibi-yomi" by default, with the English word dictionary: a Hub repository's own words.tsv
- * where it has one, and the catalog's otherwise. `words` is the dictionary's text instead, or false for none.
+ * where it has one, and the catalog's otherwise. `words` is the dictionary's text instead, or false for none; the Reader's
+ * add_dictionary and add_word add to it.
  */
 export declare function load(model?: Model, options?: FetchOptions & { words?: string | false }): Promise<Yomi.Reader>;

@@ -30,10 +30,21 @@ function checked(layer) {
   return layer;
 }
 
+// The frames that a `durations` function gave, for the runtime, where a wrong value would become 0 or another number.
+function framesOf(given, count) {
+  if (!Array.isArray(given) && !ArrayBuffer.isView(given)) throw new Error("durations returns the frames of each symbol, an array");
+  if (given.length !== count) throw new Error(`durations returns the frames of each symbol: ${count}, not ${given.length}`);
+  const wrong = given.findIndex((value) => !Number.isInteger(value) || value < 0 || value > 0xffffffff);
+  if (wrong >= 0) throw new Error(`durations returns whole numbers of frames from 0; it gave ${given[wrong]} for symbol ${wrong}`);
+  return Uint32Array.from(given);
+}
+
 export class Speaker {
   /**
    * `synthesizer` is chibi-tts's Synthesizer. `reader` reads a sentence: chibi-yomi's Reader with its dictionary set,
-   * or any object whose read_layer1(sentence) gives layer 1 of layout ja-l1-1, {symbols, pitch}, or its JSON.
+   * or any object whose read_layer1(sentence) gives layer 1 of layout ja-l1-1, {symbols, pitch}, or its JSON, and
+   * too_long: true for a sentence it reads only in shorter pieces. One that takes words given with a text has
+   * read_layer1_with_words(sentence, words) too.
    */
   constructor(synthesizer, reader) {
     this.synthesizer = synthesizer;
@@ -42,36 +53,66 @@ export class Speaker {
     this.sampleRate = synthesizer.sample_rate();
     this.maxTokens = synthesizer.max_tokens();
     this.pitchValues = synthesizer.pitch_values();
-    this.frontend = symbolReader(synthesizer.symbols());
+    this.symbols = synthesizer.symbols();
+    this.frameMs = 1000 * synthesizer.hop() / this.sampleRate;
+    this.frontend = symbolReader(this.symbols);
   }
 
-  /** A sentence's utterances, {ids, stress, text}: one, or more where it has more phonemes than the model takes. */
-  utterances(sentence) {
-    const read = this.reader.read_layer1(sentence.normalize("NFKC").trim());
+  /**
+   * A sentence's utterances, {sentence, ids, stress, text}: one, or more where it is longer than the reader or the model
+   * takes, each with its own piece as `sentence`.
+   * `words` are the readings of words for this sentence alone, [[word, reading], ...].
+   */
+  utterances(sentence, { words = [] } = {}) {
+    const read = this.#read(sentence.normalize("NFKC").trim(), words);
     const layer = typeof read === "string" ? JSON.parse(read) : read;
-    // chibi-yomi gives no symbols for a sentence it cannot read.
+    if (layer.too_long) return this.#pieces(sentence, words);
+    // chibi-yomi gives no symbols for a sentence with nothing to read.
     const result = layer.symbols.length ? this.frontend.fromLayer1(checked(layer).symbols, layer.pitch, this.pitchValues) : null;
     if (!result) return [];
     if (result.ids.length <= this.maxTokens - 12) {
-      return [{ ids: result.ids, stress: result.stress, text: result.symbols.map((s, i) => s + PITCH[result.stress[i]]).join(" ") }];
+      return [{ sentence, ids: result.ids, stress: result.stress, text: result.symbols.map((s, i) => s + PITCH[result.stress[i]]).join(" ") }];
     }
-    return shorter(sentence).flatMap((part) => this.utterances(part));
+    return this.#pieces(sentence, words);
   }
 
-  /** The samples of one utterance. `voice` is a name of `voices` or its index. */
-  synthesize(utterance, { voice = 0, speed = 1 } = {}) {
+  #read(sentence, words) {
+    if (!words.length) return this.reader.read_layer1(sentence);
+    // Without this error the words would be read as if they had not been given.
+    if (!this.reader.read_layer1_with_words) throw new Error("this Speaker's reader takes no words: it has no read_layer1_with_words");
+    return this.reader.read_layer1_with_words(sentence, words);
+  }
+
+  /** The utterances of a sentence that is too long as it is, in smaller pieces. */
+  #pieces(sentence, words) {
+    const parts = shorter(sentence);
+    if (!parts.length) throw new Error(`too long to speak, and too short to split: ${sentence}`);
+    return parts.flatMap((part) => this.utterances(part, { words }));
+  }
+
+  /**
+   * The samples of one utterance. `voice` is a name of `voices` or its index. `durations({sentence, symbols, frames})`
+   * is given the frames the model chose for each symbol, at `speed`, and returns those to speak with.
+   */
+  synthesize(utterance, { voice = 0, speed = 1, durations } = {}) {
     const index = typeof voice === "number" ? voice : this.voices.indexOf(voice);
     if (index < 0 || index >= this.voices.length) throw new Error(`no voice ${voice}; the voices are ${this.voices.join(", ")}`);
+    const timing = durations && ((frames) => framesOf(durations({
+      sentence: utterance.sentence, symbols: Array.from(utterance.ids, (id) => this.symbols[id]), frames: Array.from(frames),
+    }), frames.length));
     return this.synthesizer.synthesize(Uint32Array.from(utterance.ids), Uint32Array.from(utterance.stress), index, speed, 0, 1, 0,
-                                       new Float32Array(0), new Float32Array(0));
+                                       new Float32Array(0), new Float32Array(0), timing);
   }
 
-  /** Text, split into sentences, as {audio (Float32Array), sampleRate, phonemes: [{sentence, text}]}. */
+  /**
+   * Text, split into sentences, as {audio (Float32Array), sampleRate, phonemes: [{sentence, text}]}. `options` are those of
+   * utterances and of synthesize. A word that cannot be used throws before any audio is made.
+   */
   speak(text, options = {}) {
     const chunks = [];
     const phonemes = [];
     for (const sentence of sentences(finished(text))) {
-      for (const utterance of this.utterances(sentence)) {
+      for (const utterance of this.utterances(sentence, options)) {
         chunks.push(this.synthesize(utterance, options));
         phonemes.push({ sentence, text: utterance.text });
       }

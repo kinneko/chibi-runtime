@@ -1,8 +1,9 @@
-// The page: each sentence of a text, read by chibi-yomi and by Mecari, and spoken by chibi-tts with each reading.
-// ?models=<url> fetches every file from a folder laid out as the Hugging Face repositories are (chibi-tts/, chibi-yomi/
-// and mecari-web/), not from the Hub.
+// The page: each sentence of a text, read by chibi-yomi, Mecari and LexiBit-Yomi, and spoken by chibi-tts with each
+// reading. ?models=<url> fetches every file from a folder laid out as the Hugging Face repositories are (chibi-tts/,
+// chibi-yomi/, mecari-web/ and lexibit-yomi/), not from the Hub.
+import { loadLexiBit } from "chibi-runtime-lexibit";
 import { loadMecari } from "../../mecari/index.mjs";
-import { load } from "chibi-runtime/tts";
+import { load, Speaker } from "chibi-runtime/tts";
 
 const EXAMPLES = [
   "箸を持って、橋を渡る。今日はいい天気ですね！",
@@ -11,7 +12,9 @@ const EXAMPLES = [
   "雨が降ってきたので、飴を買いに行った。",
   "まもなく、二番線に電車がまいります。黄色い線の内側まで、お下がりください。",
 ];
-const READERS = [["yomi", "chibi-yomi"], ["mecari", "Mecari"]];
+// chibi-yomi is first: the others' phrases are compared with its.
+const READERS = [["yomi", "chibi-yomi"], ["mecari", "Mecari"], ["lexibit", "LexiBit-Yomi"]];
+const OTHERS = { mecari: loadMecari, lexibit: loadLexiBit };
 
 const $ = (selector) => document.querySelector(selector);
 const text = $('[name="text"]');
@@ -22,7 +25,6 @@ const audio = $("audio");
 const base = new URLSearchParams(location.search).get("models") ?? undefined;
 
 let speakers = null;
-let mecari = null;
 let voice = 0;
 let playing = null;
 
@@ -51,15 +53,11 @@ function timed(reader, sentence) {
   const layer = reader.read_layer1(sentence);
   return { layer: typeof layer === "string" ? JSON.parse(layer) : layer, ms: performance.now() - started };
 }
-const read = {
-  yomi(sentence) {
-    const reader = speakers.yomi.reader;
-    return { ...timed(reader, sentence), reading: JSON.parse(reader.read(sentence)).tokens.replaceAll("？", "") };
-  },
-  mecari(sentence) {
-    return { ...timed(mecari, sentence), reading: katakana(mecari.reading(sentence)) };
-  },
-};
+function read(id, sentence) {
+  const { reader } = speakers[id];
+  const reading = id === "yomi" ? JSON.parse(reader.read(sentence)).tokens.replaceAll("？", "") : katakana(reader.reading(sentence));
+  return { ...timed(reader, sentence), reading };
+}
 
 /** Each accent phrase of layer 1 as its phones with their pitch, which is the same for two readings spoken alike. */
 function phrases({ symbols, pitch }) {
@@ -158,7 +156,7 @@ async function speak() {
   audio.pause();
   for (const old of results.querySelectorAll("button")) URL.revokeObjectURL(old.dataset.clip);
   results.replaceChildren();
-  const readMs = { yomi: 0, mecari: 0 };
+  const readMs = Object.fromEntries(READERS.map(([id]) => [id, 0]));
   let phrasesRead = 0, phrasesAlike = 0;
   for (const shown of sentences) {
     say(`Reading ${shown}`);
@@ -169,18 +167,25 @@ async function speak() {
     const readings = {};
     for (const [id] of READERS) {
       try {
-        readings[id] = read[id](sentence);
+        readings[id] = read(id, sentence);
         readMs[id] += readings[id].ms;
       } catch (error) {
         readings[id] = { error };
       }
     }
     const keys = READERS.map(([id]) => (readings[id].layer?.symbols.length ? phrases(readings[id].layer) : null));
-    const marks = keys[0] && keys[1] ? differing(keys[0], keys[1]) : [null, null];
-    if (marks[0]) {
+    // Each other reader's phrases are marked where they differ from chibi-yomi's, and chibi-yomi's where any other differs.
+    const marks = READERS.map(() => null);
+    if (keys.every(Boolean)) {
+      marks[0] = keys[0].map(() => false);
+      for (let i = 1; i < keys.length; i++) {
+        const [inFirst, inOther] = differing(keys[0], keys[i]);
+        marks[i] = inOther;
+        inFirst.forEach((differs, j) => { marks[0][j] ||= differs; });
+      }
       phrasesRead += keys[0].length;
       phrasesAlike += marks[0].filter((differs) => !differs).length;
-      if (![...marks[0], ...marks[1]].includes(true)) box.classList.add("same");
+      if (!marks.flat().includes(true)) box.classList.add("same");
     }
     READERS.forEach(([id, name], i) => {
       const row = Object.assign(document.createElement("div"), { className: "row" });
@@ -208,8 +213,7 @@ async function speak() {
     box.scrollIntoView({ block: "nearest" });
   }
   metrics([
-    ["chibi-yomi", `${readMs.yomi.toFixed(0)} ms`],
-    ["Mecari", `${readMs.mecari.toFixed(0)} ms`],
+    ...READERS.map(([id, name]) => [name, `${readMs[id].toFixed(0)} ms`]),
     ["Phrases alike", phrasesRead ? `${phrasesAlike} / ${phrasesRead}` : "–", true],
   ]);
   say("");
@@ -253,14 +257,20 @@ async function loadAll() {
   say("Loading");
   const started = performance.now();
   const where = base ? { base } : {};
-  const chibi = bar("chibi"), other = bar("mecari");
-  const [withYomi, reader] = await Promise.all([
+  const withBar = async (name, start) => {
+    const shown = bar(name);
+    const loaded = await start({ ...where, progress: (f) => shown.at(f) });
+    shown.done(performance.now() - started);
+    return loaded;
+  };
+  const [withYomi, ...readers] = await Promise.all([
     // chibi-yomi is the reader where none is given.
-    load("chibi-tts", { ...where, progress: (f) => chibi.at(f) }).then((speaker) => (chibi.done(performance.now() - started), speaker)),
-    loadMecari({ ...where, progress: (f) => other.at(f) }).then((loaded) => (other.done(performance.now() - started), loaded)),
+    withBar("chibi", (options) => load("chibi-tts", options)),
+    ...Object.entries(OTHERS).map(([id, start]) => withBar(id, start)),
   ]);
-  mecari = reader;
-  speakers = { yomi: withYomi, mecari: await load("chibi-tts", { ...where, reader }) };
+  // The voice model is loaded once; a Speaker of it for each other reader.
+  const others = Object.keys(OTHERS).map((id, i) => [id, new Speaker(withYomi.synthesizer, readers[i])]);
+  speakers = { yomi: withYomi, ...Object.fromEntries(others) };
   voices(withYomi.voices);
   // The first text is slower: the browser compiles the busy code fully only once it has run.
   for (const speaker of Object.values(speakers)) speaker.speak("こんにちは。");

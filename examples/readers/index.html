@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>chibi-tts with Mecari</title>
+<title>chibi-tts readers</title>
 <meta name="theme-color" content="#eef3fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a1120" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,7 +20,7 @@
   .sentence { padding: 14px 0 10px; border-bottom: 1px solid var(--line); }
   .sentence:last-child { border-bottom: 0; }
   .sentence > p { margin: 0 0 6px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  .row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 40px; align-items: center; gap: 4px 10px; padding: 3px 0; }
+  .row { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 40px; align-items: center; gap: 4px 10px; padding: 3px 0; }
   .who { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
   .kana { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 3px; font-size: clamp(15px, 14px + 0.3vw, 17px); line-height: 1.5; }
   .kana span { padding: 1px 6px; border-radius: 8px; overflow-wrap: anywhere; }
@@ -42,8 +42,6 @@
   @keyframes slide { from { margin-left: 0; } to { margin-left: 65%; } }
   @media (prefers-reduced-motion: reduce) { .bar.waiting .fill { animation: none; } }
   @media (min-width: 640px) { .results { padding: 4px 36px 12px; } .loading { padding: 16px 36px 4px; } .card .writing { height: 8.5rem; } }
-  dl.metrics { grid-template-columns: repeat(3, auto); }
-  @media (max-width: 639px) { dl.metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 479px) {
     .row { grid-template-columns: minmax(0, 1fr) 40px; }
     .who { grid-column: 1 / -1; }
@@ -56,10 +54,10 @@
 <div class="frame">
   <header class="top">
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" class="fill-accent"/><rect x="10" y="10" width="12" height="12" rx="3" fill="none" class="stroke-on-accent" stroke-width="2.2"/><path d="M13 6v4M19 6v4M13 22v4M19 22v4M6 13h4M6 19h4M22 13h4M22 19h4" class="stroke-on-accent" stroke-width="2.2" stroke-linecap="round"/></svg>
-    <span class="name">chibi-tts with Mecari</span>
+    <span class="name">chibi-tts readers</span>
     <nav class="seg tabs voices" aria-label="Voice"></nav>
   </header>
-  <p class="lede">The same text, spoken by chibi-tts twice: read by chibi-yomi, and read by <a href="https://github.com/google/mecari" target="_blank" rel="noopener">Mecari</a> through <code>load("chibi-tts", { reader })</code>.</p>
+  <p class="lede">The same text, spoken by chibi-tts three times: read by chibi-yomi, and through <code>load("chibi-tts", { reader })</code> by <a href="https://github.com/google/mecari" target="_blank" rel="noopener">Mecari</a> and <a href="https://github.com/sizumita/lexibit-yomi" target="_blank" rel="noopener">LexiBit-Yomi</a>.</p>
 
   <section class="tab">
     <main class="card">
@@ -67,14 +65,15 @@
       <div class="loading" hidden>
         <div class="bar waiting" data-bar="chibi"><span class="label">chibi-tts and chibi-yomi</span><div class="track"><div class="fill"></div></div><output></output></div>
         <div class="bar waiting" data-bar="mecari"><span class="label">Mecari</span><div class="track"><div class="fill"></div></div><output></output></div>
+        <div class="bar waiting" data-bar="lexibit"><span class="label">LexiBit-Yomi</span><div class="track"><div class="fill"></div></div><output></output></div>
       </div>
-      <div class="results" data-empty="Load the models, and each sentence appears here as both readers read it."></div>
+      <div class="results" data-empty="Load the models, and each sentence appears here as each reader reads it."></div>
       <div class="strip">
         <dl class="metrics"></dl>
         <div class="legend"><span><i>'</i> the pitch falls</span><span>_ pause</span><span><b>phrase</b> read differently</span></div>
       </div>
       <div class="controls">
-        <div class="end"><button class="primary" type="button" name="go">Load · 35 MB</button></div>
+        <div class="end"><button class="primary" type="button" name="go">Load · 38 MB</button></div>
       </div>
     </main>
     <nav class="chips" aria-label="Examples"><span class="chips-label">Examples</span><div class="chip-row"></div></nav>
@@ -83,7 +82,8 @@
 </div>
 <audio hidden></audio>
 <script type="importmap">
-{ "imports": { "chibi-runtime": "../../js/index.mjs", "chibi-runtime/tts": "../../js/tts.mjs" } }
+{ "imports": { "chibi-runtime": "../../js/index.mjs", "chibi-runtime/tts": "../../js/tts.mjs",
+               "chibi-runtime-lexibit": "./node_modules/chibi-runtime-lexibit/index.mjs" } }
 </script>
 <script type="module" src="./page.mjs"></script>
 </body>

@@ -255,10 +255,12 @@ impl<'a> Model<'a> {
         x
     }
 
-    /// Speech for one utterance of token ids and pitch marks, edge tokens included. `noise` and `phase_white` replace the
-    /// generated noise, for comparing with PyTorch.
-    pub fn synthesize(&self, ids: &[usize], stress: &[usize], o: &Options, noise: Option<&[f32]>, phase_white: Option<&[f32]>) -> Result<Output, String> {
-        self.run(ids, stress, o, noise, phase_white, None, None)
+    /// Speech for one utterance of token ids and pitch marks, edge tokens included. `timing` takes the frames predicted for
+    /// each token, at the speed of `o`, and gives those to speak with. `noise` and `phase_white` replace the generated
+    /// noise, for comparing with PyTorch.
+    pub fn synthesize<E: From<String>>(&self, ids: &[usize], stress: &[usize], o: &Options, noise: Option<&[f32]>, phase_white: Option<&[f32]>,
+                                       timing: impl FnOnce(Vec<usize>) -> Result<Vec<usize>, E>) -> Result<Output, E> {
+        self.run(ids, stress, o, noise, phase_white, timing, None)
     }
 
     /// `synthesize` with its stages. Given `durations`, the frames take them in place of the predicted ones, so that the
@@ -266,7 +268,8 @@ impl<'a> Model<'a> {
     pub fn stages(&self, ids: &[usize], stress: &[usize], o: &Options, noise: Option<&[f32]>, phase_white: Option<&[f32]>,
                   durations: Option<&[usize]>) -> Result<(Output, Stages), String> {
         let mut stages = Stages::default();
-        let out = self.run(ids, stress, o, noise, phase_white, durations, Some(&mut stages))?;
+        let timing = |predicted| Ok::<_, String>(durations.map_or(predicted, <[usize]>::to_vec));
+        let out = self.run(ids, stress, o, noise, phase_white, timing, Some(&mut stages))?;
         Ok((out, stages))
     }
 
@@ -274,18 +277,18 @@ impl<'a> Model<'a> {
     // (2026-11-24).
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
-    fn run(&self, ids: &[usize], stress: &[usize], o: &Options, noise: Option<&[f32]>, phase_white: Option<&[f32]>,
-           fixed: Option<&[usize]>, record: Option<&mut Stages>) -> Result<Output, String> {
+    fn run<E: From<String>>(&self, ids: &[usize], stress: &[usize], o: &Options, noise: Option<&[f32]>, phase_white: Option<&[f32]>,
+                            timing: impl FnOnce(Vec<usize>) -> Result<Vec<usize>, E>, record: Option<&mut Stages>) -> Result<Output, E> {
         let c = &self.config;
         let (n, channels) = (ids.len(), c.channels);
         if n == 0 || n > c.max_tokens || stress.len() != n || o.voice >= self.voices() {
-            return Err("expected 1 to max_tokens ids, as many pitch marks, and a known voice".into());
+            return Err(String::from("expected 1 to max_tokens ids, as many pitch marks, and a known voice").into());
         }
         if ids.iter().any(|&i| i >= c.symbols.len()) || stress.iter().any(|&s| s >= c.pitch_values) {
-            return Err("an id or a pitch mark is out of range".into());
+            return Err(String::from("an id or a pitch mark is out of range").into());
         }
         if !(0.25..=4.0).contains(&o.speed) || !o.pitch_shift.is_finite() || !(0.0..=3.0).contains(&o.pitch_range) {
-            return Err("speed must be between 0.25 and 4, pitch_shift finite and pitch_range between 0 and 3".into());
+            return Err(String::from("speed must be between 0.25 and 4, pitch_shift finite and pitch_range between 0 and 3").into());
         }
         let mut x = vec![0f32; n * channels];
         let (mut token, mut pitch, mut voice) = (vec![0f32; channels], vec![0f32; channels], vec![0f32; channels]);
@@ -299,14 +302,14 @@ impl<'a> Model<'a> {
         }
         let hidden = self.stack(&self.encoder, x, n);
         let predicted = self.predict_durations(&hidden, n);
-        let durations = match fixed {
-            Some(given) if given.len() == n => given.to_vec(),
-            Some(_) => return Err("expected a duration for each token".into()),
-            None => self.durations(&predicted, ids, o.speed),
-        };
-        let frames: usize = durations.iter().sum();
+        let durations = timing(self.durations(&predicted, ids, o.speed))?;
+        if durations.len() != n {
+            return Err(String::from("expected a duration for each token").into());
+        }
+        // Saturating, since the sum of given durations could wrap to a small one in wasm's 32 bits.
+        let frames = durations.iter().fold(0usize, |sum, &d| sum.saturating_add(d));
         if frames == 0 || frames > c.max_frames {
-            return Err("the utterance has no frames or more than max_frames: split the text".into());
+            return Err(String::from("the utterance has no frames or more than max_frames: split the text").into());
         }
         let mut owner = Vec::with_capacity(frames);
         let mut place = Vec::with_capacity(frames * 3);

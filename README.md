@@ -30,7 +30,7 @@ chibi-yomi, and chibi-llm replying to 60 prompts. The SIMD column is for browser
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
 | chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 178 KB |
-| chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 225 KB |
+| chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 241 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
 
 Times faster than real time is the length of the audio divided by the time it took. chibi-asr's includes the half second
@@ -79,28 +79,18 @@ A name alone means int8 for chibi-asr and chibi-llm and int4 for chibi-tts and c
 other. `chibi-runtime/yomi` gives chibi-yomi's Reader on its own. Run each model in a Web Worker, as `web/*.worker.mjs`
 does, so that the page stays responsive.
 
-`recognize` reads one utterance: chibi-asr was trained on utterances of up to 20 s, and it drops a last sentence that
-the audio cuts short. For a microphone, a `Listener` takes the recording as it arrives. It ends an utterance where the
-speaker pauses and gives its final text there, and it reads each 0.64 s of audio once, so a long recording costs no
-more per caption than a short one:
+`recognize` reads one utterance of up to 20 s. For a microphone, a `Listener` takes the recording as it arrives and gives
+each utterance's final text where the speaker pauses:
 
 ```js
-const listener = recognizer.listen();                         // listen(0.8) waits for a longer pause than 0.6 s
-
-// For each piece of the microphone's audio, an Int16Array at 16 kHz of any length:
-const { utterances, partial } = JSON.parse(listener.push(samples));
-for (const u of utterances) console.log(u.text, u.kana);      // the utterances that ended in this piece
-caption.textContent = partial;                                // the one being spoken, so far
-
-// When the recording stops, the utterance being spoken ends there:
-const rest = JSON.parse(listener.finish()).utterances;
+const listener = recognizer.listen();
+const { utterances, partial } = JSON.parse(listener.push(samples));   // for each piece of audio, of any length
+const rest = JSON.parse(listener.finish()).utterances;                // when the recording stops
 listener.free();
 ```
 
-An utterance is what `recognize` gives for it, with its `text`, its `start` and `end` in the recording in seconds, and
-the `ms` it took. The pauses are found by the level of the audio, with no other model. An utterance that passes 10 s
-ends at a pause of 0.2 s, and at 15 s without one. `web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone
-feeding one.
+`partial` is the text so far of the utterance being spoken. `js/asr.d.ts` says what an utterance holds, and
+`web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone feeding one.
 
 To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
 `catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's
@@ -116,6 +106,52 @@ const speaker = await loadTts("chibi-tts", { base: "/models" });
 ```
 
 `hub` names a mirror of Hugging Face with the same paths and API instead.
+
+## Your own words
+
+Names and other words that chibi-yomi misreads can be given their readings, with or without the accent:
+
+```js
+speaker.reader.add_word("深津", "フカ'ツ");                    // one word
+speaker.reader.add_dictionary(tsv);                          // a file of them, on top of chibi-yomi's dictionary
+speaker.speak(text, { words: [["東雲", "シノ'ノメ"], ["市場", "イチバ"]] });   // for this text alone, before the others
+```
+
+A reading is katakana, with ー for a long vowel. `'` comes after the mora the pitch falls after: `フカ'ツ`, `サクラ'` (after
+the word) or `'サクラ` (it does not fall). Without `'` chibi-yomi decides the accent, unlike in `layer1` below, where a
+phrase without it is flat. A dictionary file has the line `chibi-yomi-words 3`, then a word, a tab and its reading a line.
+
+The longest word at each place is taken, wherever it is written: 京都 is also found in 東京都, so add 東京都 too. English
+words of four or more letters are found in any case, and shorter ones and those with digits, such as GPT and iPhone15, as
+they are written.
+
+An app that speaks an LLM's replies can have the LLM write the readings of its names and pass them with each text it
+speaks. A word that cannot be used throws before any audio is made; `word_error` finds it first:
+
+```js
+const words = written.filter(([word, reading]) => !speaker.reader.word_error(word, reading));
+```
+
+## Timing
+
+`speed` changes a whole text. `durations` changes single sounds: it gets the symbols of each utterance with the frames that
+chibi-tts chose for them, and returns the frames to speak with. A laugh that sounds read out, for one, gets closer to a
+laugh when its beats are even:
+
+```js
+speaker.speak("あはは、それはいいですね。", {
+  durations({ symbols, frames }) {                 // <bos> a h a h a _ s o r e ... _ <eos>, a number of frames for each
+    const pause = symbols.indexOf("_");
+    return frames.map((n, i) => (i > 0 && i < pause ? (symbols[i] === "h" ? 4 : Math.min(n, 12)) : n));
+  },
+});
+```
+
+Shortening every sound alike can lose one: a consonant is often 2 frames long, and at 1 frame えへへ is heard as えへ.
+
+A frame is `speaker.frameMs` long, 10.7 ms. What to shorten or lengthen, and by how much, depends on the voice, so it is
+left to the app, as are any tags such as `<laugh>` in an LLM's reply. `js/tts.d.ts` says what `durations` gets and may
+return.
 
 ## Your own model
 
@@ -162,30 +198,23 @@ const reader = {
 const speaker = await load("chibi-tts", { reader });
 ```
 
-A phrase without `'` is flat, and `'` at a phrase's end is a fall after its last mora. Hiragana reads as katakana. Write a
-long vowel with ー (トーキョー); トウキョウ is spoken as it is written. chibi-tts takes its accents from the reader, so a
-reading without them sounds flat. `read_layer1` is called for one sentence at a time, in NFKC (？ as ?), and returns at
-once, not a promise. What it returns is `{ symbols, pitch }`, the phones between `<bos>` and `<eos>` with the pitch of
-each one's mora, which `Layer1` in `js/tts.d.ts` describes for a reader that makes it itself.
+A phrase without `'` is flat, and `'` at a phrase's end is a fall after its last mora. Write a long vowel with ー
+(トーキョー); トウキョウ is spoken as it is written. `read_layer1` is called for one sentence at a time, in NFKC, and
+returns at once, not a promise. `js/tts.d.ts` describes what it returns, for a reader that makes it without `layer1`.
+A reader that also has `read_layer1_with_words(sentence, words)` takes the `words` given to `speak`; with any other,
+`words` throws. Of the readers below, only chibi-yomi takes them.
 
-[chibi-runtime-mecari](mecari/), a package of its own, is such a reader, made of
-[Mecari](https://github.com/google/mecari), Google's Japanese pronunciation and pitch-accent predictor:
+Two packages are such readers, each used as `load("chibi-tts", { reader: await loadMecari() })`:
 
-```js
-import { load } from "chibi-runtime/tts";
-import { loadMecari } from "chibi-runtime-mecari";
+| Reader | Package | Download | A sentence | Memory |
+| --- | --- | --- | --- | --- |
+| chibi-yomi, the default | chibi-runtime | 7.0 MB | 8.1 ms | 11 MB |
+| [Mecari](https://github.com/google/mecari), Google's | [chibi-runtime-mecari](mecari/), `loadMecari` | 25.3 MB | 3.3 ms | 139 MB |
+| [LexiBit-Yomi](https://github.com/sizumita/lexibit-yomi), sizumita's | [chibi-runtime-lexibit](https://www.npmjs.com/package/chibi-runtime-lexibit), `loadLexiBit` | 2.7 MB | 2.9 ms | 37 MB |
 
-const speaker = await load("chibi-tts", { reader: await loadMecari() });
-```
-
-It has the build of Mecari's demo page in it, and fetches one of Mecari's models (25 MB) from
-[simulacra-inc/mecari-web](https://huggingface.co/simulacra-inc/mecari-web), a copy of Google's files at a fixed
-revision, and checks it as chibi-runtime checks a model.
-
-Mecari reads a sentence of 30 characters in 3.1 ms where chibi-yomi takes 8.2 ms, and takes 182 MB of memory where
-chibi-yomi takes 77 MB (Node.js 22 on an Apple M5, 1,000 sentences, 2026-12-20). chibi-yomi is the default, at a
-quarter of the download. On 17,575 sentences close to chibi-yomi's own training text, the two gave the same phones for
-92%; their accents were not compared. The page in `examples/mecari/` speaks a text with each, side by side.
+chibi-runtime-lexibit is maintained by its author, and its model and dictionary are under CC BY-SA 4.0.
+[examples/readers/](examples/readers/) is a page that speaks a text with each reader, side by side, and says how these were
+measured.
 
 ## Development
 
@@ -201,38 +230,15 @@ node --test                # model downloads, cache checks and readings
 node tools/serve.mjs        # http://127.0.0.1:8800/, a page that tries the models
 ```
 
-`rust-toolchain.toml` names the Rust that built the published package, and `Cargo.toml` the wasm-bindgen. With them,
-the build of a release's tag gives the same bytes as its package on any path, from 0.3.0 on, which you can check:
-
-```sh
-git checkout v0.3.0 && node tools/build.mjs
-npm pack chibi-runtime@0.3.0 && tar xzf chibi-runtime-0.3.0.tgz
-diff -r dist package/dist   # prints nothing
-```
-
 The page lists the model files written in `models.local.json`, which stays out of Git:
 
 ```json
 [{ "id": "tts-small", "family": "tts", "label": "int4", "path": "~/models/chibi-tts-int4.gguf" }]
 ```
 
-The model repositories, [chibi-asr](https://github.com/simulacra-inc/chibi-asr),
-[chibi-tts](https://github.com/simulacra-inc/chibi-tts), [chibi-yomi](https://github.com/simulacra-inc/chibi-yomi) and
-[chibi-llm](https://github.com/simulacra-inc/chibi-llm), give the checkpoints and the Python package that is the
-reference for what each model computes. `reference/<model>/` pins that package by commit and converts a checkpoint to
-this repository's GGUF file, and its `dump.py` writes what the reference computes on fixed inputs, which a check
-compares the runtime with:
-
-```sh
-cd reference/asr
-uv run python convert.py ~/chibi-asr/runs/base out/chibi-asr-int8.gguf --weights q8
-uv run python dump.py ~/chibi-asr/runs/base out/clips clips/*.wav
-cd ../..
-cargo run --release -p chibi-asr --example check-asr -- reference/asr/out/chibi-asr-int8.gguf reference/asr/out/clips
-node tools/bench/browser.mjs asr --file model=<model.gguf> --file audio=<audio.bin> --file meta=<audio.json>
-```
-
-With float32 files the runtimes give what the reference gives: the same texts, readings, durations and replies.
+The build of a release's tag gives the same bytes as its npm package, from 0.3.0 on: `diff -r` its `dist/` with the
+package's to check. [reference/](reference/) converts the checkpoints of the model repositories and compares the runtimes
+with their Python packages. With float32 files the runtimes give the same texts, readings, durations and replies.
 
 ## Acknowledgements
 

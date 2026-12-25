@@ -19,15 +19,13 @@ of GGUF, wasm or the browser belongs in a model repository.
   the dumps.
 - `js/` is the npm package chibi-runtime (with `dist/`, as `package.json` lists): `catalog.mjs` names each model's files
   on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `tts.mjs`, `yomi.mjs`
-  and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs` for a reader of chibi-tts
-  that is not chibi-yomi; `tools/check/layer1.mjs` compares the two on a model file and records the runtime's answers in
-  `test/layer1.json`, and a change to either file changes the other in the same commit. `web/` is the page that tries
-  them, `examples/` holds pages that show one use, `tools/` builds, serves, measures and writes the catalog, and
-  `assets/` holds the README's images; its badges are drawn outside the repository, as the figures are.
-- `mecari/` is the npm package chibi-runtime-mecari, a reader of chibi-tts made of Google's Mecari, which depends on
-  chibi-runtime. It drives the build of Mecari's demo page, whose interface is not a published one, so it is tried
-  again with each newer build; `files.mjs` names that build's files and the model, and `tools/mecari.mjs` copies the
-  script and the .wasm into `mecari/google/`.
+  and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs`: a change to either changes
+  the other in the same commit, and `tools/check/layer1.mjs` compares the two and writes `test/layer1.json`.
+- `web/` is the page that tries the models, `examples/` holds pages that show one use, and `tools/` builds, serves,
+  measures and writes the catalog. The figures and badges in `assets/` are drawn outside the repository.
+- `mecari/` is the npm package chibi-runtime-mecari, Google's Mecari as a reader of chibi-tts; `mecari/AGENTS.md` says how
+  it is updated and released. chibi-runtime-lexibit, another reader, is its author's package
+  (github.com/sizumita/lexibit-yomi), and no copy of it is kept here.
 - `target/`, `dist/`, `mecari/google/` and `reference/*/out/` are generated. Model files and audio stay out of Git.
 
 ## GGUF
@@ -86,22 +84,15 @@ of GGUF, wasm or the browser belongs in a model repository.
   interface raises the minor version, one that only fixes or speeds it up raises the patch. Its Git tag is `v<version>`.
 - A package runs only code it holds. What it fetches when it runs is data, a model or a dictionary, checked against
   the size and SHA-256 the package names; a reviewer of the package reads all it can run.
-- simulacra-inc/mecari-web is a copy of Google's files, unchanged: the script and .wasm of Mecari's demo page and the
-  model `mecari_prons_pitch`, laid out as on that page, with a README that says which commit and release each is from.
-  For a newer build, upload its files as a new commit (never rewrite the history: released packages fetch the older
-  revisions), write the revision and the files' sizes and hashes into `mecari/files.mjs`, run `node tools/mecari.mjs`,
-  and try `examples/mecari/`.
-- chibi-runtime-mecari is released from `mecari/` as chibi-runtime is, with `npm pack` (which runs `tools/mecari.mjs`)
-  and the tarball tried in an empty project with chibi-runtime. Its version goes by the same rule from 0.1.0, its Git
-  tag is `mecari-v<version>`. Its peer dependency names the oldest chibi-runtime it works with and no newest one, so
-  that a release of chibi-runtime needs none of this package: with `^0.3.0`, npm refused it beside 0.4.0, which had
-  changed nothing it uses. It uses `fetchBytes` and `fetchChecked` of the package's root, `layer1` of
-  `chibi-runtime/tts`, and the `reader` option of that module's `load`; a release that changes one of these says so
-  and brings a release of this package.
+- The reader packages use `fetchBytes` and `fetchChecked` of the package's root, and `layer1` (with `long`) and `load`'s
+  `reader` of `chibi-runtime/tts`; they have no `read_layer1_with_words`, so a Speaker with one refuses `words`. Before a
+  release that changes one of these, try both in `examples/readers/`, release chibi-runtime-mecari with it, and tell
+  chibi-runtime-lexibit's author what changes.
 
 ## Workflow
 
 - Before committing: `cargo test --release`, `node tools/build.mjs`, and the check and bench of each model the change
   touches. Speed is measured in headless Chromium on the Mac; phones at milestones.
 - Commit to main as the work goes, with one English sentence in the imperative and a body that says what and why.
-- No docs/: this file and a short README.md are the documentation.
+- No docs/: AGENTS.md and README.md are the documentation, and both stay short. What concerns one folder goes in that
+  folder's own README.md or AGENTS.md, and why something changed goes in the commit message.
